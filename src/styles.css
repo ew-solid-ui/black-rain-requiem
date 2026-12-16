@@ -419,7 +419,7 @@ body {
   z-index: 1;
   display: flex;
   justify-content: space-between;
-  gap: 20px;
+  row-gap: 10px;
   width: 100%;
   max-width: 1440px;
   margin: 0 auto;
@@ -428,6 +428,36 @@ body {
   font-size: 11px;
   letter-spacing: 0.16em;
   color: rgba(236, 231, 220, 0.42);
+}
+
+.friend-links {
+  letter-spacing: 0.08em;
+}
+
+.friend-links-label {
+  color: rgba(236, 231, 220, 0.3);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+}
+
+.title-footer .friend-link {
+  color: rgba(236, 231, 220, 0.56);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  transition: color 0.2s ease, text-shadow 0.2s ease;
+}
+
+.title-footer .friend-link:hover {
+  color: #f0c8b0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-shadow: 0 0 14px rgba(232, 191, 168, 0.28);
+}
+
+.title-footer .friend-link:focus-visible {
+  outline: 1px solid rgba(232, 191, 168, 0.72);
+  outline-offset: 4px;
+  border-radius: 2px;
 }
 
 /* ---------- HUD ---------- */
@@ -1385,8 +1415,26 @@ body {
     border-bottom: 1px solid rgba(236, 231, 220, 0.09);
   }
 
-  .title-footer span:nth-child(2) {
+  .title-footer {
+    justify-content: center;
+    gap: 8px 14px;
+  }
+
+  .title-footer-scene,
+  .title-footer-tip {
     display: none;
+  }
+
+  .friend-links {
+    gap: 10px 12px;
+  }
+
+  .friend-links-label {
+    display: none;
+  }
+
+  .title-footer .friend-link {
+    font-size: 10px;
   }
 }
 

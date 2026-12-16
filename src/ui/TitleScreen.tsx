@@ -1,11 +1,18 @@
 import { For, Show } from 'solid-js'
-import { Button, Card, Flex, Kbd, List, ListItem, Paragraph, Text, Title } from 'ew-solid-ui'
+import { Button, Card, Flex, Kbd, Link, List, ListItem, Paragraph, Text, Title } from 'ew-solid-ui'
 
 interface TitleScreenProps {
   best: number
   version: string
   onDeploy: () => void
 }
+
+const FRIEND_LINKS = [
+  { label: '源码仓库', href: 'https://github.com/ew-solid-ui/black-rain-requiem' },
+  { label: 'Solid.js', href: 'https://www.solidjs.com/' },
+  { label: 'ew-solid-ui', href: 'https://ew-solid-ui.eveningwater.com/' },
+  { label: 'Three.js', href: 'https://threejs.org/' },
+]
 
 const BRIEFS: Array<{ index: string; title: string; desc: string }> = [
   { index: '01', title: '波次生存', desc: '每波感染者数量递增，清空后会有短暂喘息并空投补给箱。' },
@@ -85,10 +92,35 @@ export function TitleScreen(props: TitleScreenProps) {
           </List>
         </Card>
       </Flex>
-      <Flex justify="between" gap={20} class="title-footer">
-        <Text class="ui-inherit">{props.version}</Text>
-        <Text class="ui-inherit">雨夜 · 老城区 · 程序化 3D 场景</Text>
-        <Text class="ui-inherit">建议佩戴耳机游玩</Text>
+      <Flex align="center" justify="between" wrap gap={12} class="title-footer">
+        <Text class="ui-inherit title-footer-version">{props.version}</Text>
+        <Text class="ui-inherit title-footer-scene">雨夜 · 老城区 · 程序化 3D 场景</Text>
+        <Flex
+          align="center"
+          justify="center"
+          wrap
+          gap={14}
+          class="friend-links"
+          role="navigation"
+          aria-label="友情链接"
+        >
+          <Text class="ui-inherit friend-links-label">友情链接</Text>
+          <For each={FRIEND_LINKS}>
+            {(item) => (
+              <Link
+                bare
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="friend-link"
+                underline={false}
+              >
+                {item.label}
+              </Link>
+            )}
+          </For>
+        </Flex>
+        <Text class="ui-inherit title-footer-tip">建议佩戴耳机游玩</Text>
       </Flex>
     </Flex>
   )
