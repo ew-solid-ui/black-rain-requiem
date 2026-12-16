@@ -1,0 +1,25 @@
+{
+  "name": "black-rain-requiem",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "黑雨：安魂曲 —— 基于 Solid + TypeScript + Three.js + ew-solid-ui 的第一人称波次生存射击游戏",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "deploy:github": "bash scripts/deploy-github.sh"
+  },
+  "dependencies": {
+    "ew-solid-ui": "0.0.13-beta.5",
+    "solid-js": "^1.9.5",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "~5.7.2",
+    "vite": "^6.3.1",
+    "vite-plugin-solid": "^2.11.6"
+  }
+}

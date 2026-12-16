@@ -1,0 +1,10 @@
+{
+  // ESA Pages 读取本文件后，会覆盖控制台里的同名构建配置
+  "name": "black-rain-requiem",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm build",
+  "assets": {
+    "directory": "./dist",
+    "notFoundStrategy": "singlePageApplication"
+  }
+}

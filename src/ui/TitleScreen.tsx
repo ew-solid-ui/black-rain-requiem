@@ -1,0 +1,95 @@
+import { For, Show } from 'solid-js'
+import { Button, Card, Flex, Kbd, List, ListItem, Paragraph, Text, Title } from 'ew-solid-ui'
+
+interface TitleScreenProps {
+  best: number
+  version: string
+  onDeploy: () => void
+}
+
+const BRIEFS: Array<{ index: string; title: string; desc: string }> = [
+  { index: '01', title: '波次生存', desc: '每波感染者数量递增，清空后会有短暂喘息并空投补给箱。' },
+  { index: '02', title: '补给物资', desc: '走过发光的补给箱即可拾取医疗包与弹药，不要错过。' },
+  {
+    index: '03',
+    title: '爆头压制',
+    desc: '瞄准头部射击可造成致命伤害，VXR-30 全自动步枪是唯一的依靠。',
+  },
+  { index: '04', title: '推搡解围', desc: '被包围时按 V 将面前的感染者推开，争取换弹与治疗的时间。' },
+]
+
+export function TitleScreen(props: TitleScreenProps) {
+  return (
+    <Flex vertical justify="between" class="title-screen">
+      <Flex class="title-shade" aria-hidden="true" />
+      <Flex align="center" justify="between" class="title-frame">
+        <Flex vertical class="title-main-block">
+          <Flex align="center" gap={14} class="title-kicker">
+            <Flex class="kicker-line" />
+            <Text class="ui-inherit">BLACK RAIN · REQUIEM</Text>
+          </Flex>
+          <Title level={1} class="title-main">
+            黑雨
+            <Text class="ui-inherit title-colon">：</Text>
+            <Text class="ui-inherit title-sub-main">安魂曲</Text>
+          </Title>
+          <Flex align="center" wrap gap={12} class="title-location">
+            <Text class="ui-inherit">老城区 · 旧邮局街</Text>
+            <Text class="ui-inherit title-sep">//</Text>
+            <Text class="ui-inherit">第 7 号隔离区</Text>
+          </Flex>
+          <Flex vertical class="title-desc-group">
+            <Paragraph class="title-desc">雨已经下了十七天，感染潮吞没了整座旧城。</Paragraph>
+            <Paragraph class="title-desc">
+              你是最后一名留守者——守住这条街，撑过每一波感染者，直到黎明。
+            </Paragraph>
+          </Flex>
+          <Flex align="center" wrap gap={22} class="title-actions">
+            <Button variant="primary" size="lg" class="deploy-btn" onClick={() => props.onDeploy()}>
+              部署开始
+            </Button>
+            <Flex align="center" gap={8} class="title-start-hint">
+              <Flex class="hint-pulse" />
+              <Text class="ui-inherit">点击部署后锁定鼠标</Text>
+              <Kbd size="sm" keys={['Esc']} />
+              <Text class="ui-inherit">暂停行动</Text>
+            </Flex>
+          </Flex>
+          <Show when={props.best > 0}>
+            <Flex align="center" gap={5} class="title-best">
+              <Text class="ui-inherit">最佳战绩</Text>
+              <Text strong class="ui-inherit title-best-num">
+                {props.best}
+              </Text>
+              <Text class="ui-inherit">分</Text>
+            </Flex>
+          </Show>
+        </Flex>
+
+        <Card bare class="title-brief">
+          <Text class="ui-inherit brief-title">行动简报</Text>
+          <List class="brief-list" split={false}>
+            <For each={BRIEFS}>
+              {(item) => (
+                <ListItem>
+                  <Text class="ui-inherit brief-index">{item.index}</Text>
+                  <Flex vertical class="brief-body">
+                    <Text strong class="ui-inherit brief-item-title">
+                      {item.title}
+                    </Text>
+                    <Paragraph class="brief-desc">{item.desc}</Paragraph>
+                  </Flex>
+                </ListItem>
+              )}
+            </For>
+          </List>
+        </Card>
+      </Flex>
+      <Flex justify="between" gap={20} class="title-footer">
+        <Text class="ui-inherit">{props.version}</Text>
+        <Text class="ui-inherit">雨夜 · 老城区 · 程序化 3D 场景</Text>
+        <Text class="ui-inherit">建议佩戴耳机游玩</Text>
+      </Flex>
+    </Flex>
+  )
+}
