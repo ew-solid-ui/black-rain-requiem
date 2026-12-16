@@ -9,6 +9,7 @@ import { Pickups } from './Pickups'
 import { Zombie, type ZombieHooks } from './Zombie'
 import { isZombieVaultReady } from './zombieModel'
 import { updateZombieUniforms } from './zombieMaterial'
+import { updateOriginalSurfaceUniforms } from './districtMaterials'
 import type { GameCallbacks, GameOverStats, GamePhase, GameSettings, HudState } from './types'
 import { DEFAULT_SETTINGS } from './types'
 
@@ -111,9 +112,13 @@ export class Game {
       onGrowl: () => {
         this.audio.playGrowl(0.85)
       },
-      onKilled: (_zombie, headshot) => {
+      onKilled: (zombie, headshot) => {
         this.kills += 1
         this.score += headshot ? 150 : 100
+        // 与原版一致：27% 概率掉落，其中 26% 为医疗包；街上最多保留 12 个掉落物。
+        if (this.pickups.count < 12 && Math.random() < 0.27) {
+          this.pickups.spawn(Math.random() < 0.26 ? 'med' : 'ammo', zombie.position.x, zombie.position.z)
+        }
       },
     }
 
@@ -150,6 +155,7 @@ export class Game {
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h || 1
     this.camera.updateProjectionMatrix()
+    this.weapon.resize(this.camera.aspect)
   }
 
   /** 应用设置（灵敏度 / 画质 / 音量 / 减少闪电） */
@@ -208,6 +214,7 @@ export class Game {
   startGame() {
     this.clearZombies()
     this.pickups.clear()
+    this.effects.reset()
     this.wave = 0
     this.kills = 0
     this.score = 0
@@ -230,9 +237,19 @@ export class Game {
     this.audio.startRain()
     this.audio.setRainLevel(0.12)
 
-    // 初始补给箱
-    this.pickups.spawn('med', 2.3, 7.2)
-    this.pickups.spawn('ammo', -2.6, -1.5)
+    // 原版街道的 8 个固定补给点：[x, z, 是否医疗包]
+    for (const [x, z, medical] of [
+      [-6.14, 12, false],
+      [7, -8.43, false],
+      [-1, -25, true],
+      [17, -24, false],
+      [-22, -23, true],
+      [2, 16, true],
+      [-4, -42, false],
+      [7.5, 22, false],
+    ] as const) {
+      this.pickups.spawn(medical ? 'med' : 'ammo', x, z)
+    }
 
     this.callbacks.onState({
       phase: 'playing',
@@ -243,6 +260,8 @@ export class Game {
       mag: 30,
       reserve: 150,
       reloading: false,
+      healing: false,
+      healProgress: 0,
       intermission: 0,
       hudHidden: false,
       flashlight: true,
@@ -278,6 +297,7 @@ export class Game {
     this.input.exitLock()
     this.clearZombies()
     this.pickups.clear()
+    this.effects.reset()
     this.weapon.group.visible = false
     this.player.flashlightOn = false
     this.menuTime = 0
@@ -310,7 +330,9 @@ export class Game {
     this.intermissionTimer = 9
     this.score += this.wave * 150
     this.audio.playWaveClear()
-    this.callbacks.onMessage(`第 ${this.wave} 波已清除 · 补给箱已空投`)
+    const ammoBonus = this.weapon.addAmmo(60)
+    if (this.player.heals < this.player.maxHeals) this.player.heals += 1
+    this.callbacks.onMessage(`第 ${this.wave} 波已清除 · 备弹 +${ammoBonus} · 补给箱已空投`)
     const spots = [...this.world.pickupPoints].sort(() => Math.random() - 0.5).slice(0, 2)
     this.pickups.spawn('med', spots[0].x, spots[0].z)
     this.pickups.spawn('ammo', spots[1].x, spots[1].z)
@@ -351,7 +373,7 @@ export class Game {
   }
 
   private tryShove() {
-    if (this.player.shoveCooldown > 0) return
+    if (this.player.healing || this.player.shoveCooldown > 0) return
     this.player.shoveCooldown = 1.8
     this.audio.playShove()
     this.weapon.triggerShove()
@@ -373,6 +395,7 @@ export class Game {
   }
 
   private useHeal() {
+    if (this.player.healing) return
     if (this.player.health >= 100) {
       this.callbacks.onToast('生命值已满')
       return
@@ -381,9 +404,10 @@ export class Game {
       this.callbacks.onToast('没有医疗包了')
       return
     }
-    this.player.heal()
+    if (this.weapon.shoving || !this.player.startHeal()) return
+    this.weapon.cancelReload()
     this.audio.playHeal()
-    this.callbacks.onToast('使用医疗包 · 生命 +45')
+    this.callbacks.onToast('正在治疗 · 完成后恢复最多 55 点生命')
   }
 
   private gameOver() {
@@ -427,6 +451,15 @@ export class Game {
     if (this.hudCache.reloading !== this.weapon.reloading) {
       patch.reloading = this.weapon.reloading
       this.hudCache.reloading = this.weapon.reloading
+    }
+    if (this.hudCache.healing !== this.player.healing) {
+      patch.healing = this.player.healing
+      this.hudCache.healing = this.player.healing
+    }
+    const healProgress = this.player.healing ? Math.floor(this.player.healProgress * 100) : 0
+    if (this.hudCache.healProgress !== healProgress) {
+      patch.healProgress = healProgress
+      this.hudCache.healProgress = healProgress
     }
     if (this.hudCache.wave !== this.wave) {
       patch.wave = this.wave
@@ -498,27 +531,46 @@ export class Game {
     if (input.wasPressed('KeyQ')) this.useHeal()
     if (input.wasPressed('KeyV')) this.tryShove()
 
+    const healthBeforeHeal = this.player.health
+    const healCompleted = this.player.updateHealing(dt)
+
     this.weapon.group.visible = true
     this.player.update(dt, input, this.world, true)
     this.weapon.update(dt, this.weaponCtx, true)
     this.updateFov(dt, 74, 48)
 
+    if (healCompleted) {
+      const restored = Math.ceil(this.player.health - healthBeforeHeal)
+      this.audio.playHealComplete()
+      this.callbacks.onToast(`治疗完成 · 生命 +${restored}`)
+    }
+
     // 指南针
     const heading = ((-this.player.yaw * 180) / Math.PI % 360 + 360) % 360
     this.callbacks.onCompass(heading)
 
-    // 补给箱
-    this.pickups.update(dt, this.time, this.player.pos, (type) => {
-      if (type === 'med') {
-        this.player.heals = Math.min(5, this.player.heals + 1)
-        this.player.health = Math.min(100, this.player.health + 28)
-        this.callbacks.onToast('已拾取 医疗包 · 生命 +28，医疗包 +1')
-      } else {
-        this.weapon.addAmmo(110)
-        this.callbacks.onToast('已拾取 弹药箱 · 备弹 +110')
-      }
-      this.audio.playPickup()
-    })
+    // 补给箱：满额时保留在原地，不消耗。
+    this.pickups.update(
+      dt,
+      this.time,
+      this.player.pos,
+      (type) => {
+        if (type === 'med') {
+          if (this.player.heals >= this.player.maxHeals) return false
+          this.player.heals += 1
+          this.callbacks.onToast('已拾取 医疗包 · 治疗次数 +1')
+        } else {
+          if (this.weapon.reserve >= this.weapon.maxReserve) return false
+          const added = this.weapon.addAmmo(45)
+          this.callbacks.onToast(`已拾取 弹药包 · 备弹 +${added}`)
+        }
+        this.audio.playPickup()
+        return true
+      },
+      (type) => {
+        this.callbacks.onToast(type === 'med' ? `医疗包已满 · 上限 ${this.player.maxHeals}` : `备弹已满 · 上限 ${this.weapon.maxReserve}`)
+      },
+    )
 
     // 感染者
     for (const z of this.zombies) {
@@ -604,7 +656,27 @@ export class Game {
       this.camera,
       this.world,
     )
+    updateOriginalSurfaceUniforms(
+      this.time,
+      this.world.flashLevel,
+      this.weapon.muzzleFire * this.weapon.muzzleFire,
+      this.player.flashlightOn ? 0.702 : 0,
+      this.camera,
+      this.world,
+    )
+    this.renderer.autoClear = true
     this.renderer.render(this.scene, this.camera)
+    if (this.weapon.group.visible) {
+      // 枪模坐标以第一人称相机为原点；若把相机移动到玩家世界坐标，
+      // 枪会留在原点并被 far=12 的武器相机裁掉。
+      this.weapon.viewCamera.position.set(0, 0, 0)
+      this.weapon.viewCamera.quaternion.identity()
+      this.weapon.viewCamera.updateMatrixWorld()
+      this.renderer.autoClear = false
+      this.renderer.clearDepth()
+      this.renderer.render(this.weapon.viewModel, this.weapon.viewCamera)
+      this.renderer.autoClear = true
+    }
   }
 
   dispose() {

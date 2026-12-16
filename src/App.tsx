@@ -3,6 +3,7 @@ import { createStore } from 'solid-js/store'
 import { Button, Canvas, Flex, Icon, Layout, Modal, type CanvasContext } from 'ew-solid-ui'
 import { createFullscreen, useStorage } from 'ew-solid-ui/headless'
 import { Game } from './game/Game'
+import { loadZombieVault } from './game/zombieModel'
 import {
   DEFAULT_SETTINGS,
   INITIAL_HUD,
@@ -17,7 +18,7 @@ import { PauseModal } from './ui/PauseModal'
 import { GameOverScreen } from './ui/GameOverScreen'
 import { SettingsPanel } from './ui/SettingsPanel'
 
-const VERSION = 'v0.0.3'
+const VERSION = 'v0.0.1'
 
 export function App() {
   let game: Game | null = null
@@ -73,20 +74,29 @@ export function App() {
     onPaused: () => undefined,
   }
 
-  /** ew-solid-ui Canvas 创建 WebGL 上下文后，把画布与上下文交给 three.js */
-  const onCanvasCreated = (ctx: CanvasContext) => {
+  let cancelled = false
+
+  /** 原版模型库解码完成后再构建场景，避免首帧读取不到网格。 */
+  const onCanvasCreated = async (ctx: CanvasContext) => {
     if (game || !ctx.gl) return
-    game = new Game({
-      canvas: ctx.canvas,
-      context: ctx.gl as WebGL2RenderingContext,
-      callbacks,
-      settings: settings(),
-      best: bestStore.value(),
-    })
-    game.setMuted(mutedStore.value())
+    try {
+      await loadZombieVault()
+      if (cancelled || game) return
+      game = new Game({
+        canvas: ctx.canvas,
+        context: ctx.gl as WebGL2RenderingContext,
+        callbacks,
+        settings: settings(),
+        best: bestStore.value(),
+      })
+      game.setMuted(mutedStore.value())
+    } catch (error) {
+      console.error('原版模型加载失败', error)
+    }
   }
 
   onCleanup(() => {
+    cancelled = true
     window.clearTimeout(hitTimer)
     window.clearTimeout(msgTimer)
     window.clearTimeout(toastTimer)

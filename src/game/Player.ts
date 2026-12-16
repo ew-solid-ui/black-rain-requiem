@@ -8,6 +8,10 @@ export class Player {
   pitch = 0
   health = 100
   heals = 2
+  readonly maxHeals = 4
+  readonly healDuration = 1.34
+  healing = false
+  private healTimer = 0
   crouching = false
   sprinting = false
   onGround = true
@@ -59,6 +63,8 @@ export class Player {
     this.pitch = 0
     this.health = 100
     this.heals = 2
+    this.healing = false
+    this.healTimer = 0
     this.crouching = false
     this.sprinting = false
     this.onGround = true
@@ -95,15 +101,40 @@ export class Player {
     return this.health <= 0
   }
 
-  heal(): boolean {
-    if (this.heals <= 0 || this.health >= 100) return false
+  getSway() {
+    return { x: this.lookSwayX, y: this.lookSwayY }
+  }
+
+  get jumpAmount() {
+    return this.jumpY
+  }
+
+  get hitAmount() {
+    return this.shake
+  }
+
+  get healProgress() {
+    return this.healing ? Math.min(1, this.healTimer / this.healDuration) : 0
+  }
+
+  /** 返回 true 表示本次治疗刚好完成。受伤不会中断治疗。 */
+  updateHealing(dt: number): boolean {
+    if (!this.healing) return false
+    this.healTimer = Math.min(this.healDuration, this.healTimer + dt)
+    if (this.healTimer < this.healDuration) return false
+    this.healing = false
+    this.healTimer = 0
     this.heals -= 1
-    this.health = Math.min(100, this.health + 45)
+    this.health = Math.min(100, this.health + 55)
     return true
   }
 
-  getSway() {
-    return { x: this.lookSwayX, y: this.lookSwayY }
+  startHeal(): boolean {
+    if (this.healing || this.heals <= 0 || this.health >= 100) return false
+    this.healing = true
+    this.healTimer = 0
+    this.sprinting = false
+    return true
   }
 
   update(dt: number, input: Input, world: World, canControl: boolean) {
@@ -135,6 +166,7 @@ export class Player {
       !this.crouching &&
       this.onGround &&
       this.adsAmount < 0.3 &&
+      !this.healing &&
       input.isDown('ShiftLeft') &&
       (input.isDown('KeyW') || input.isDown('ArrowUp'))
 
@@ -165,7 +197,9 @@ export class Player {
       if (input.isDown('KeyD') || input.isDown('ArrowRight')) strafe += 1
       if (input.isDown('KeyA') || input.isDown('ArrowLeft')) strafe -= 1
     }
-    const baseSpeed = this.crouching ? 2.05 : this.sprinting ? 6.15 : this.adsAmount > 0.5 ? 2.65 : 4.15
+    const baseSpeed =
+      (this.crouching ? 2.05 : this.sprinting ? 6.15 : this.adsAmount > 0.5 ? 2.65 : 4.15) *
+      (this.healing ? 0.544 : 1)
     const sinY = Math.sin(this.yaw)
     const cosY = Math.cos(this.yaw)
     // 前方向 (-sin, -cos)，右方向 (cos, -sin)

@@ -1,125 +1,110 @@
 import * as THREE from 'three'
-import { createCrateTextures } from './textures'
+import { createOriginalMesh } from './modelGeometry'
+import { getDistrictMaterial } from './districtMaterials'
 
 export type PickupType = 'med' | 'ammo'
 
 interface Pickup {
   type: PickupType
   group: THREE.Group
-  crate: THREE.Mesh
-  beam: THREE.Mesh
-  ring: THREE.Mesh
-  light: THREE.PointLight
+  glow: THREE.Sprite
+  glowMaterial: THREE.SpriteMaterial
   seed: number
+  noticeTimer: number
 }
 
-/** 发光补给箱：走过即拾取 */
+function createGlowTexture() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')!
+  const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+  for (const [offset, alpha] of [
+    [0, 1],
+    [0.04, 0.83],
+    [0.11, 0.45],
+    [0.26, 0.18],
+    [0.51, 0.064],
+    [0.77, 0.014],
+    [1, 0],
+  ] as const) {
+    gradient.addColorStop(offset, `rgba(255,255,255,${alpha})`)
+  }
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 128, 128)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  return texture
+}
+
+/** 原版 Medicine / Supplies 模型与呼吸辉光；满额补给会留在原地。 */
 export class Pickups {
   private items: Pickup[] = []
-  private textures: Record<PickupType, { map: THREE.Texture; emissiveMap: THREE.Texture }> | null = null
+  private glowTexture: THREE.Texture | null = null
 
   constructor(private scene: THREE.Scene) {}
 
-  private ensureTextures() {
-    if (!this.textures) {
-      this.textures = {
-        med: createCrateTextures('med'),
-        ammo: createCrateTextures('ammo'),
-      }
-    }
-    return this.textures
+  private ensureGlowTexture() {
+    return (this.glowTexture ??= createGlowTexture())
   }
 
   spawn(type: PickupType, x: number, z: number) {
-    const textures = this.ensureTextures()
-    const color = type === 'med' ? 0x3ddc84 : 0xffb347
     const group = new THREE.Group()
+    group.position.set(x, 0.026, z)
+    const model = createOriginalMesh(type === 'med' ? 'Medicine' : 'Supplies', getDistrictMaterial())
+    model.rotation.y = (Math.random() - 0.5) * 0.48
+    model.castShadow = true
+    model.receiveShadow = true
+    group.add(model)
 
-    const sideMat = new THREE.MeshStandardMaterial({
-      map: textures[type].map,
-      emissiveMap: textures[type].emissiveMap,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.95,
-      roughness: 0.45,
-      metalness: 0.35,
+    const glowMaterial = new THREE.SpriteMaterial({
+      map: this.ensureGlowTexture(),
+      color: type === 'med' ? 0xff2410 : 0x6effa3,
+      transparent: true,
+      opacity: 0.71,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     })
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.6, metalness: 0.4 })
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.72, 0.72), [
-      sideMat,
-      sideMat,
-      sideMat,
-      darkMat,
-      sideMat,
-      sideMat,
-    ])
-    crate.position.y = 0.4
-    crate.castShadow = true
-    group.add(crate)
+    const glow = new THREE.Sprite(glowMaterial)
+    glow.position.y = 0.49
+    glow.scale.setScalar(1.39)
+    glow.renderOrder = 4
+    group.add(glow)
 
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.3, 0.46, 7, 16, 1, true),
-      new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.13,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      }),
-    )
-    beam.position.y = 3.6
-    group.add(beam)
-
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.62, 0.8, 28),
-      new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.55,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      }),
-    )
-    ring.rotation.x = -Math.PI / 2
-    ring.position.y = 0.03
-    group.add(ring)
-
-    const light = new THREE.PointLight(color, 9, 7, 2)
-    light.position.y = 0.9
-    group.add(light)
-
-    group.position.set(x, 0, z)
     this.scene.add(group)
-    this.items.push({ type, group, crate, beam, ring, light, seed: Math.random() * 10 })
+    this.items.push({
+      type,
+      group,
+      glow,
+      glowMaterial,
+      seed: Math.random() * 10,
+      noticeTimer: 0,
+    })
   }
 
-  update(dt: number, time: number, playerPos: THREE.Vector3, onCollect: (type: PickupType) => void) {
+  update(
+    dt: number,
+    time: number,
+    playerPos: THREE.Vector3,
+    onCollect: (type: PickupType) => boolean,
+    onBlocked: (type: PickupType) => void,
+  ) {
     for (let i = this.items.length - 1; i >= 0; i--) {
       const item = this.items[i]
-      const t = time + item.seed
-      item.crate.rotation.y += dt * 0.9
-      item.crate.position.y = 0.42 + Math.sin(t * 2.2) * 0.07
-      item.ring.scale.setScalar(1 + Math.sin(t * 2.8) * 0.08)
-      ;(item.beam.material as THREE.MeshBasicMaterial).opacity = 0.11 + Math.sin(t * 2.4) * 0.035
-      item.light.intensity = 8 + Math.sin(t * 3.2) * 1.6
+      item.noticeTimer = Math.max(0, item.noticeTimer - dt)
+      item.glowMaterial.opacity = 0.45 + 0.23 * Math.sin(time * 3.52 + item.seed)
 
       const dx = playerPos.x - item.group.position.x
       const dz = playerPos.z - item.group.position.z
-      if (dx * dx + dz * dz < 1.45 * 1.45) {
-        onCollect(item.type)
+      if (dx * dx + dz * dz >= 1.47 * 1.47) continue
+
+      if (onCollect(item.type)) {
         this.scene.remove(item.group)
-        item.group.traverse((obj) => {
-          const mesh = obj as THREE.Mesh
-          if (mesh.isMesh) {
-            mesh.geometry.dispose()
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-            mats.forEach((m) => m.dispose())
-          }
-        })
+        // 模型几何与街区共享，不能在移除单个补给时销毁。
+        item.glowMaterial.dispose()
         this.items.splice(i, 1)
+      } else if (item.noticeTimer <= 0) {
+        onBlocked(item.type)
+        item.noticeTimer = 2.4
       }
     }
   }
@@ -127,14 +112,7 @@ export class Pickups {
   clear() {
     for (const item of this.items) {
       this.scene.remove(item.group)
-      item.group.traverse((obj) => {
-        const mesh = obj as THREE.Mesh
-        if (mesh.isMesh) {
-          mesh.geometry.dispose()
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-          mats.forEach((m) => m.dispose())
-        }
-      })
+      item.glowMaterial.dispose()
     }
     this.items = []
   }

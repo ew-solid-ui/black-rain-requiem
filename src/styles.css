@@ -870,6 +870,40 @@ body {
   opacity: 0.32;
 }
 
+.heal-progress-panel {
+  position: absolute;
+  top: calc(50% + 34px);
+  left: 50%;
+  width: 190px;
+  transform: translateX(-50%);
+  padding: 8px 12px 9px;
+  background: rgba(8, 11, 15, 0.58);
+  border: 1px solid rgba(236, 231, 220, 0.1);
+  backdrop-filter: blur(6px);
+}
+
+.heal-progress-label {
+  color: #d8d2c4;
+  font-family: var(--font-num);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+
+.heal-progress {
+  --ew-progress-track-height: 4px;
+  --ew-progress-track-bg: rgba(236, 231, 220, 0.13);
+  --ew-progress-track-radius: 0;
+  width: 100%;
+}
+
+.heal-progress .ew-progress__fill {
+  border-radius: 0;
+  background: #d9c9a8;
+  box-shadow: 0 0 7px rgba(217, 201, 168, 0.45);
+  transition: width 0.08s linear;
+}
+
 /* 命中反馈 */
 .hitmarker {
   position: absolute;

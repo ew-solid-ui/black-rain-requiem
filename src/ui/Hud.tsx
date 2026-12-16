@@ -142,20 +142,20 @@ export function Hud(props: HudProps) {
           <Tag
             size="sm"
             variant="outlined"
-            tone={props.state.reloading ? 'warning' : 'default'}
+            tone={props.state.reloading || props.state.healing ? 'warning' : 'default'}
             class="weapon-mode-tag"
           >
-            {props.state.reloading ? '换弹中…' : '全自动'}
+            {props.state.healing ? '治疗中…' : props.state.reloading ? '换弹中…' : '全自动'}
           </Tag>
         </Flex>
         <Text
           class={
-            props.state.reloading
+            props.state.reloading || props.state.healing
               ? 'ui-inherit reload-bar reload-bar--active'
               : 'ui-inherit reload-bar'
           }
         >
-          按 R 换弹
+          {props.state.healing ? `正在处理伤口 · ${props.state.healProgress}%` : '按 R 换弹'}
         </Text>
       </Flex>
 
@@ -180,13 +180,35 @@ export function Hud(props: HudProps) {
       </Show>
 
       {/* 准星 */}
-      <Flex class={props.state.reloading ? 'crosshair crosshair--reloading' : 'crosshair'}>
+      <Flex
+        class={
+          props.state.reloading || props.state.healing
+            ? 'crosshair crosshair--reloading'
+            : 'crosshair'
+        }
+      >
         <Flex class="ch ch--t" />
         <Flex class="ch ch--b" />
         <Flex class="ch ch--l" />
         <Flex class="ch ch--r" />
         <Flex class="ch-dot" />
       </Flex>
+
+      {/* 治疗进度 */}
+      <Show when={props.state.healing}>
+        <Flex vertical align="center" gap={7} class="heal-progress-panel">
+          <Text class="ui-inherit heal-progress-label">
+            治疗中 · {props.state.healProgress}%
+          </Text>
+          <Progress
+            percent={props.state.healProgress}
+            status="normal"
+            size="sm"
+            showInfo={false}
+            class="heal-progress"
+          />
+        </Flex>
+      </Show>
 
       {/* 命中反馈 */}
       <Show when={props.hit()} keyed>

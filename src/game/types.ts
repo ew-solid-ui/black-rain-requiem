@@ -25,6 +25,9 @@ export interface HudState {
   mag: number
   reserve: number
   reloading: boolean
+  healing: boolean
+  /** 治疗进度，0–100 的整数百分比。 */
+  healProgress: number
   kills: number
   intermission: number
   hudHidden: boolean
@@ -60,6 +63,8 @@ export const INITIAL_HUD: HudState = {
   mag: 30,
   reserve: 150,
   reloading: false,
+  healing: false,
+  healProgress: 0,
   kills: 0,
   intermission: 0,
   hudHidden: false,
@@ -71,4 +76,6 @@ export interface Collider {
   maxX: number
   minZ: number
   maxZ: number
+  /** 碰撞体高度；射线在其上方通过时不应被遮挡。 */
+  height?: number
 }

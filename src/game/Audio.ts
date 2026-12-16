@@ -308,15 +308,45 @@ export class GameAudio {
     const ctx = this.ensure()
     if (!ctx || !this.master) return
     const t = ctx.currentTime
+    const master = this.master
+    const rustle = (
+      type: BiquadFilterType,
+      from: number,
+      to: number,
+      volume: number,
+      duration: number,
+      delay: number,
+    ) => {
+      const start = t + delay
+      const noise = this.noiseSource(ctx)
+      const filter = ctx.createBiquadFilter()
+      filter.type = type
+      filter.frequency.setValueAtTime(from, start)
+      filter.frequency.exponentialRampToValueAtTime(to, start + duration)
+      const gain = ctx.createGain()
+      this.env(gain, start, volume * 0.49, 0.003, duration)
+      noise.connect(filter).connect(gain).connect(master)
+      noise.start(start)
+      noise.stop(start + duration + 0.025)
+    }
+    rustle('lowpass', 2340, 540, 0.173, 0.961, 0.08)
+    rustle('bandpass', 5210, 1370, 0.29, 0.31, 0.116)
+  }
+
+  playHealComplete() {
+    const ctx = this.ensure()
+    if (!ctx || !this.master) return
+    const t = ctx.currentTime
+    const duration = 0.353
     const osc = ctx.createOscillator()
     osc.type = 'sine'
-    osc.frequency.setValueAtTime(420, t)
-    osc.frequency.linearRampToValueAtTime(680, t + 0.28)
-    const g = ctx.createGain()
-    this.env(g, t, 0.16, 0.03, 0.34)
-    osc.connect(g).connect(this.master)
+    osc.frequency.setValueAtTime(316, t)
+    osc.frequency.exponentialRampToValueAtTime(557, t + duration)
+    const gain = ctx.createGain()
+    this.env(gain, t, 0.103 * 0.49, 0.003, duration)
+    osc.connect(gain).connect(this.master)
     osc.start(t)
-    osc.stop(t + 0.44)
+    osc.stop(t + duration + 0.025)
   }
 
   playWaveStart() {

@@ -1,5 +1,7 @@
-import vaultUrl from './zombieVault.bin?url'
-import { ZOMBIE_VAULT } from './zombieVaultManifest'
+import { ORIGINAL_VAULT } from './zombieVaultManifest'
+
+// 原版提取模型库，gzip 存储以减少传输体积。
+const vaultUrl = `${import.meta.env.BASE_URL}models/district.bin`
 
 /** 与原版 stream.js 解码后一致的网格数据 */
 export interface ZombieMeshData {
@@ -18,7 +20,7 @@ let loading: Promise<void> | null = null
 
 function decode(buffer: ArrayBuffer) {
   const result: Record<string, ZombieMeshData> = {}
-  for (const [name, entry] of Object.entries(ZOMBIE_VAULT)) {
+  for (const [name, entry] of Object.entries(ORIGINAL_VAULT)) {
     const [offset, n, indices, x, y, z, w, h, d] = entry
     const posBytes = n * 6
     const normBytes = n * 3
@@ -71,8 +73,18 @@ export function loadZombieVault(): Promise<void> {
   if (!loading) {
     loading = fetch(vaultUrl)
       .then((res) => {
-        if (!res.ok) throw new Error('感染者模型数据加载失败：' + res.status)
+        if (!res.ok) throw new Error('原版模型数据加载失败：' + res.status)
         return res.arrayBuffer()
+      })
+      .then(async (buffer) => {
+        const bytes = new Uint8Array(buffer)
+        // public/original/district.bin 以 gzip 存储，GitHub Pages 不会自动按传输编码解压。
+        if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+          if (!('DecompressionStream' in window)) throw new Error('当前浏览器不支持 gzip 模型解码')
+          const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'))
+          return new Response(stream).arrayBuffer()
+        }
+        return buffer
       })
       .then(decode)
   }
@@ -83,11 +95,15 @@ export function isZombieVaultReady(): boolean {
   return decoded !== null
 }
 
-export function getZombieMesh(name: string): ZombieMeshData {
-  if (!decoded) throw new Error('感染者模型尚未加载完成：' + name)
+export function getOriginalMesh(name: string): ZombieMeshData {
+  if (!decoded) throw new Error('原版模型库尚未加载完成：' + name)
   const mesh = decoded[name]
-  if (!mesh) throw new Error('缺少感染者模型：' + name)
+  if (!mesh) throw new Error('缺少原版模型：' + name)
   return mesh
+}
+
+export function getZombieMesh(name: string): ZombieMeshData {
+  return getOriginalMesh(name)
 }
 
 void loadZombieVault()

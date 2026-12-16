@@ -20,12 +20,13 @@ The old city has been swallowed by a rainy night and the infected. Stationed on 
 
 ## Features
 
-- **First-person combat**: full-auto rifle, iron/red-dot aiming, recoil, bullet spread, reload animation, muzzle flash and hit markers.
+- **First-person combat**: original VXR-30 rifle, iron/red-dot aiming, recoil, bullet spread, reload animation, muzzle flash and hit markers.
 - **Wave survival**: enemy count, health and speed increase each wave, with a 9-second supply intermission after every cleared wave.
-- **Infected enemies**: chasing, attacking, death reactions and headshot detection. Mesh data is decoded locally from `zombieVault.bin`.
-- **Battlefield supplies**: medkits and ammunition crates are airdropped at random street locations after each cleared wave; walk over them to collect.
+- **Original model assets**: `district.bin` contains 80 original building, prop, vehicle, weapon, glove and infected meshes, decoded locally.
+- **Infected enemies**: chasing, attacking, death reactions, obstacle avoidance and headshot detection, using the original infected meshes and animation.
+- **Battlefield supplies**: fixed street caches and infected drops provide resources; clearing a wave also grants reserve ammunition and a medkit, plus two randomly located supply crates.
 - **Survival moves**: sprint, crouch, jump, shove, heal and toggle the flashlight.
-- **Rainy-night atmosphere**: procedural streets and buildings, neon signs, wet pavement, rain, lightning, fire, fog and procedural WebAudio sound effects.
+- **Rainy-night atmosphere**: original district layout and building materials, shop signs, road markings, clouds, rain, lightning, fire, fog and procedural WebAudio sound effects.
 - **HUD and results**: wave, remaining enemies, compass, health, healing count, ammunition, reload state, hit feedback, damage vignette and end-of-run statistics.
 - **Settings and saves**: sensitivity, render quality, volume, reduced lightning, mute and fullscreen. Settings, best score and mute state persist in the browser.
 - **Responsive interface**: menus and HUD adapt to desktop window sizes, but gameplay still requires a keyboard and mouse.
@@ -69,7 +70,7 @@ pnpm preview     # defaults to http://localhost:5191
 | `C` | Crouch |
 | `Space` | Jump |
 | `V` | Shove infected enemies in front of you |
-| `Q` | Use a medkit to restore 45 health |
+| `Q` | Use a medkit; after 1.34 seconds of treatment, restore up to 55 health |
 | `F` | Toggle flashlight |
 | `H` | Hide/show the HUD |
 | `Esc` | Pause and release the mouse |
@@ -80,8 +81,8 @@ Mute, fullscreen and rendering settings are available from the title screen and 
 
 - Wave 1 contains 12 infected, and each later wave adds 4 more. Enemy health, speed and damage also grow with the wave.
 - A normal kill awards 100 points and a headshot kill awards 150. Clearing wave N grants an additional `N × 150` points.
-- You start with 2 medkits. Picking one up restores 28 health and adds one healing charge, up to a maximum of 5.
-- Starting ammunition is 30/150, with a 270-round reserve cap. Ammo crates add 110 reserve rounds.
+- You start with 2 medkits and can carry up to 4. Picking one up adds one healing charge without restoring health immediately. At capacity, the medkit remains in place and cannot be collected.
+- Starting ammunition is 30/150, with a 270-round reserve cap. Ammo packs add 45 reserve rounds. At capacity, the ammo pack remains in place and cannot be collected. Clearing a wave grants up to 60 reserve rounds and one medkit; infected enemies can also drop supplies.
 - The run ends when health reaches zero. The results screen shows the wave reached, kills, survival time, score and best score.
 - Best score is stored only in the current browser and does not sync across devices.
 
@@ -91,12 +92,15 @@ Mute, fullscreen and rendering settings are available from the title screen and 
 .
 ├── .github/workflows/deploy-pages.yml  # GitHub Pages continuous deployment
 ├── scripts/deploy-github.sh            # Optional commit/push/Pages setup script
+├── public
+│   └── models
+│       └── district.bin                # gzip-compressed extracted original model bank (~8.6 MB transfer)
 ├── src
 │   ├── App.tsx                         # Game phases, HUD, dialogs, settings and saves
 │   ├── main.tsx                        # Solid entry and on-demand component styles
 │   ├── styles.css                      # Rain theme, HUD, title screen and responsive styles
 │   ├── game
-│   │   ├── Game.ts                     # Main loop, waves, scoring and HUD sync
+│   │   ├── Game.ts                     # Solid remake loop, waves, scoring and HUD sync
 │   │   ├── Input.ts                    # Keyboard/mouse input and pointer lock
 │   │   ├── Player.ts                   # Movement, jumping, crouching, health and flashlight
 │   │   ├── Weapon.ts                   # Rifle model, shooting, reload and shove
@@ -106,10 +110,14 @@ Mute, fullscreen and rendering settings are available from the title screen and 
 │   │   ├── Pickups.ts                  # Medkits and ammo crates
 │   │   ├── Audio.ts                    # Procedural WebAudio sound effects
 │   │   ├── textures.ts                 # Procedural textures
-│   │   ├── zombieModel.ts              # Binary zombie model loading and decoding
-│   │   ├── zombieVaultManifest.ts      # Model offsets and structure manifest
-│   │   ├── zombieVault.bin             # Local zombie model data (~4 MB)
-│   │   ├── zombieAnatomy.ts            # Hit-part-related zombie data
+│   │   ├── zombieModel.ts              # Original binary model bank loading/decoding
+│   │   ├── zombieVaultManifest.ts      # Offsets for all 80 original meshes
+│   │   ├── districtLayout.ts           # District coordinates, props and colliders
+│   │   ├── modelGeometry.ts            # Extracted mesh to BufferGeometry conversion
+│   │   ├── districtMaterials.ts        # Building, hand and sky shaders
+│   │   ├── shopSigns.ts                # Shop, vehicle and quarantine signs
+│   │   ├── groundMarkings.ts           # Road markings, cracks and blood stains
+│   │   ├── zombieAnatomy.ts            # Zombie skeleton and hit-zone data
 │   │   ├── zombieMaterial.ts           # Zombie materials and uniform updates
 │   │   └── types.ts                    # Game settings, HUD, callbacks and other types
 │   └── ui

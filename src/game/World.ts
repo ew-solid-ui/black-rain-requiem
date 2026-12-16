@@ -1,21 +1,10 @@
 import * as THREE from 'three'
 import type { Collider, QualityLevel } from './types'
-import {
-  createAsphaltTextures,
-  createClockTexture,
-  createFacadeTextures,
-  createFlameTexture,
-  createSignTexture,
-  createTruckTexture,
-} from './textures'
-
-interface Fire {
-  planes: THREE.Mesh[]
-  light: THREE.PointLight
-  base: number
-  seed: number
-  scale: number
-}
+import { createAsphaltTextures } from './textures'
+import { buildOriginalDistrict } from './districtLayout'
+import { createOriginalSky, getDistrictMaterial } from './districtMaterials'
+import { createGroundMarkingsMesh } from './groundMarkings'
+import { Fire, createFireGlowTexture } from './Fire'
 
 interface WorldOptions {
   onThunder?: (delay: number) => void
@@ -45,7 +34,7 @@ function lerp(a: number, b: number, t: number) {
 export class World {
   colliders: Collider[] = []
   shootables: THREE.Object3D[] = []
-  bounds = { minX: -7.65, maxX: 7.65, minZ: -40.5, maxZ: 24.5 }
+  bounds = { minX: -40.53, maxX: 40.53, minZ: -48.36, maxZ: 25.44 }
   spawnPoints: THREE.Vector3[] = [
     new THREE.Vector3(0, 0, -37),
     new THREE.Vector3(-5.2, 0, -33),
@@ -80,8 +69,8 @@ export class World {
   flashLevel = 0
   private zombieLampSpots: Array<{ x: number; y: number; z: number; r: number }> = []
   private zombieFlameSpots: Array<{ x: number; y: number; z: number; r: number }> = []
-  private flameTex: THREE.Texture
   private rain: THREE.LineSegments
+  private sky: THREE.Mesh
   private rainPositions: Float32Array
   private rainSpeeds: Float32Array
   private rainDrawn = MAX_RAIN
@@ -105,10 +94,11 @@ export class World {
     options: WorldOptions = {},
   ) {
     this.onThunder = options.onThunder
-    this.flameTex = createFlameTexture()
 
     scene.background = this.baseBg.clone()
-    scene.fog = new THREE.FogExp2(0x070b11, 0.023)
+    scene.fog = new THREE.FogExp2(0x3e5266, 0.022)
+    this.sky = createOriginalSky()
+    scene.add(this.sky)
 
     this.hemi = new THREE.HemisphereLight(0x4a5f7a, 0x14100c, this.baseHemi)
     scene.add(this.hemi)
@@ -128,11 +118,7 @@ export class World {
     scene.add(this.moon.target)
     this.moon.target.position.set(0, 0, -10)
 
-    this.buildStreet()
-    this.buildBuildings()
-    this.buildClockTower()
-    this.buildProps()
-    this.buildWires()
+    this.buildOriginalStreet()
 
     const rain = this.buildRain()
     this.rain = rain.line
@@ -140,6 +126,55 @@ export class World {
     this.rainSpeeds = rain.speeds
 
     this.setQuality('adaptive')
+  }
+
+  private buildOriginalStreet() {
+    const asphalt = createAsphaltTextures()
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(128, 128),
+      new THREE.MeshStandardMaterial({
+        map: asphalt.map,
+        roughnessMap: asphalt.roughnessMap,
+        color: 0x8d9295,
+        roughness: 0.34,
+        metalness: 0.22,
+      }),
+    )
+    ground.rotation.x = -Math.PI / 2
+    ground.position.set(0, -0.018, -14)
+    ground.receiveShadow = true
+    this.scene.add(ground)
+    this.shootables.push(ground)
+    this.scene.add(createGroundMarkingsMesh())
+
+    buildOriginalDistrict({
+      scene: this.scene,
+      material: getDistrictMaterial(),
+      shootables: this.shootables,
+      colliders: this.colliders,
+      onLamp: (x, y, z, r) => this.zombieLampSpots.push({ x, y, z, r }),
+      onFire: (x, y, z, r) => {
+        this.zombieFlameSpots.push({ x, y, z, r })
+        const fire = new Fire(
+          this.scene,
+          { x, y, z, radius: r },
+          this.fires.length * 6.354,
+          createFireGlowTexture(),
+        )
+        fire.setQuality(this.quality === 'performance' ? 2 : 3)
+        this.fires.push(fire)
+      },
+    })
+  }
+
+  /** 原版 walkable()：十字形旧城区，而不是一个矩形竞技场。 */
+  isWalkable(x: number, z: number, radius = 0.34) {
+    return (
+      Math.abs(x) < 40.54 - radius &&
+      z > -48.36 + radius &&
+      z < 25.44 - radius &&
+      (Math.abs(x) < 10.36 + radius || Math.abs(z + 20) < 7.48 + radius)
+    )
   }
 
   private registerShootable(obj: THREE.Object3D) {
@@ -163,281 +198,7 @@ export class World {
     })
   }
 
-  private buildStreet() {
-    const asphalt = createAsphaltTextures()
-    const groundMat = new THREE.MeshStandardMaterial({
-      map: asphalt.map,
-      roughnessMap: asphalt.roughnessMap,
-      roughness: 0.62,
-      metalness: 0.28,
-      color: 0xb9c0c8,
-    })
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 140), groundMat)
-    ground.rotation.x = -Math.PI / 2
-    ground.position.set(0, 0, -10)
-    ground.receiveShadow = true
-    this.scene.add(ground)
-    this.shootables.push(ground)
-
-    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.82, metalness: 0.08 })
-    for (const side of [-1, 1]) {
-      const walk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 70), sidewalkMat)
-      walk.position.set(side * 7.3, 0.05, -8)
-      walk.receiveShadow = true
-      this.scene.add(walk)
-      // 路缘石
-      const curb = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.14, 70),
-        new THREE.MeshStandardMaterial({ color: 0x55595f, roughness: 0.75 }),
-      )
-      curb.position.set(side * 6.2, 0.07, -8)
-      curb.receiveShadow = true
-      this.scene.add(curb)
-    }
-
-    // 褪色的路面标线（虚线）
-    const lineMat = new THREE.MeshStandardMaterial({ color: 0x8f9092, roughness: 0.8, transparent: true, opacity: 0.34 })
-    for (let z = 22; z > -40; z -= 6.2) {
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 2.6), lineMat)
-      dash.rotation.x = -Math.PI / 2
-      dash.position.set(0.1, 0.012, z)
-      dash.receiveShadow = true
-      this.scene.add(dash)
-    }
-    // 人行横道
-    for (let i = -3; i <= 3; i++) {
-      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 4.6), lineMat)
-      stripe.rotation.x = -Math.PI / 2
-      stripe.position.set(i * 1.1, 0.013, 8.5)
-      this.scene.add(stripe)
-    }
-  }
-
-  private buildBuildings() {
-    const sideMat = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.95 })
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x0d0f12, roughness: 1 })
-    const pipeMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.8, metalness: 0.4 })
-
-    const buildSide = (side: -1 | 1) => {
-      let z = 27
-      let seed = side === -1 ? 101 : 501
-      while (z > -40) {
-        seed += 17
-        const width = 7.2 + ((seed * 9301 + 49297) % 233280) / 233280 * 3.4
-        const height = 11 + (((seed * 4523) % 1000) / 1000) * 9.5
-        const depth = 8
-        const cx = side * 12.4
-        const cz = z - width / 2
-        const { map, emissiveMap } = createFacadeTextures(seed)
-        const facadeMat = new THREE.MeshStandardMaterial({
-          map,
-          emissiveMap,
-          emissive: 0xffffff,
-          emissiveIntensity: 1.25,
-          roughness: 0.9,
-          metalness: 0.05,
-        })
-        const mats: THREE.Material[] =
-          side === -1
-            ? [facadeMat, sideMat, roofMat, sideMat, sideMat, sideMat]
-            : [sideMat, facadeMat, roofMat, sideMat, sideMat, sideMat]
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(depth, height, width), mats)
-        mesh.position.set(cx, height / 2, cz)
-        mesh.castShadow = true
-        mesh.receiveShadow = true
-        this.scene.add(mesh)
-        this.shootables.push(mesh)
-
-        // 屋顶轮廓：水箱 / 烟囱 / 天线
-        const rnd = (seed * 16807) % 1000
-        if (rnd % 3 === 0) {
-          const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.8, 10), pipeMat)
-          tank.position.set(cx + side * 1.2, height + 1.1, cz + (rnd % 5) * 0.3)
-          tank.castShadow = true
-          this.scene.add(tank)
-        } else if (rnd % 3 === 1) {
-          const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.2, 0.9), sideMat)
-          chimney.position.set(cx - side * 1.6, height + 1.1, cz - 1.2)
-          chimney.castShadow = true
-          this.scene.add(chimney)
-        } else {
-          const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.2, 5), pipeMat)
-          antenna.position.set(cx + side * 0.8, height + 1.6, cz + 1.4)
-          this.scene.add(antenna)
-        }
-
-        // 立面排水管
-        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, height, 6), pipeMat)
-        pipe.position.set(side * 8.34, height / 2, cz - width / 2 + 0.35)
-        this.scene.add(pipe)
-
-        // 霓虹招牌
-        const hasSign = (seed * 31) % 10 < 8
-        if (hasSign) {
-          const [name, color, sub] = SIGN_NAMES[this.signIndex++ % SIGN_NAMES.length]
-          const vertical = (seed * 7) % 10 < 2
-          const tex = createSignTexture(name, color, sub, vertical)
-          const mat = new THREE.MeshBasicMaterial({
-            map: tex,
-            transparent: true,
-            toneMapped: false,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          })
-          this.neonMats.push({ mat, base: 1, seed: seed * 1.7 })
-          const sw = vertical ? 0.95 : 4.6
-          const sh = vertical ? 2.7 : 1.28
-          const sign = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), mat)
-          sign.position.set(side * 8.33 - side * 0.02, vertical ? 6.4 : 3.9 + ((seed % 5) * 0.22), cz + (seed % 3 - 1) * 0.8)
-          sign.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2
-          sign.renderOrder = 2
-          this.scene.add(sign)
-          if (vertical) {
-            // 侧挂竖招，垂直于墙面伸出街面
-            sign.position.x = side * (8.1 - 0.55)
-            sign.rotation.y = 0
-          }
-        }
-        // 部分店面雨棚
-        if ((seed * 13) % 10 < 5) {
-          const awning = new THREE.Mesh(
-            new THREE.BoxGeometry(0.9, 0.12, width * 0.62),
-            new THREE.MeshStandardMaterial({ color: (seed % 2) === 0 ? 0x3c1a1a : 0x1a2c33, roughness: 0.9 }),
-          )
-          awning.position.set(side * 7.95, 3.15, cz)
-          awning.rotation.z = side * 0.18
-          awning.castShadow = true
-          this.scene.add(awning)
-        }
-
-        z -= width + 0.04
-      }
-    }
-    buildSide(-1)
-    buildSide(1)
-
-    // 街道尽头的封口建筑
-    const endMat = new THREE.MeshStandardMaterial({
-      map: createFacadeTextures(913).map,
-      emissiveMap: createFacadeTextures(913).emissiveMap,
-      emissive: 0xffffff,
-      emissiveIntensity: 1.1,
-      roughness: 0.92,
-    })
-    for (const [x, w, h] of [
-      [-11.5, 9, 15],
-      [11.5, 9, 17],
-    ] as const) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 6), endMat)
-      b.position.set(x, h / 2, -46)
-      b.castShadow = true
-      b.receiveShadow = true
-      this.scene.add(b)
-      this.shootables.push(b)
-    }
-    // 纵向侧墙（填缝，防止看穿到虚空）
-    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 30, 9), sideMat)
-    sideWall.position.set(0, 14, -49.5)
-    this.scene.add(sideWall)
-  }
-
-  private buildClockTower() {
-    const stone = new THREE.MeshStandardMaterial({ color: 0x272a2f, roughness: 0.92 })
-    const dark = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.95 })
-    const tower = new THREE.Group()
-
-    const base = new THREE.Mesh(new THREE.BoxGeometry(9, 21, 9), stone)
-    base.position.y = 10.5
-    base.castShadow = true
-    base.receiveShadow = true
-    tower.add(base)
-
-    const midsection = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.2, 8.2), dark)
-    midsection.position.y = 21.5
-    tower.add(midsection)
-
-    const belfry = new THREE.Mesh(new THREE.BoxGeometry(7, 7.5, 7), stone)
-    belfry.position.y = 25.4
-    belfry.castShadow = true
-    tower.add(belfry)
-
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(5.4, 7, 4), dark)
-    spire.position.y = 32.6
-    spire.rotation.y = Math.PI / 4
-    spire.castShadow = true
-    tower.add(spire)
-
-    const clockTex = createClockTexture()
-    const clockMat = new THREE.MeshBasicMaterial({ map: clockTex, toneMapped: false })
-    const face = new THREE.Mesh(new THREE.CircleGeometry(3.15, 40), clockMat)
-    face.position.set(0, 25.4, 3.56)
-    tower.add(face)
-    const faceBack = new THREE.Mesh(new THREE.CircleGeometry(3.15, 40), clockMat)
-    faceBack.position.set(0, 25.4, -3.56)
-    faceBack.rotation.y = Math.PI
-    tower.add(faceBack)
-    for (const sx of [-1, 1]) {
-      const faceSide = new THREE.Mesh(new THREE.CircleGeometry(3.15, 40), clockMat)
-      faceSide.position.set(sx * 3.56, 25.4, 0)
-      faceSide.rotation.y = sx * (Math.PI / 2)
-      tower.add(faceSide)
-    }
-    // 钟面微弱暖光
-    const clockGlow = new THREE.PointLight(0xffdca3, 16, 34, 1.8)
-    clockGlow.position.set(0, 25, 6)
-    tower.add(clockGlow)
-
-    // 钟楼底部拱门与窗
-    const arch = new THREE.Mesh(
-      new THREE.BoxGeometry(2.6, 4.2, 0.3),
-      new THREE.MeshStandardMaterial({ color: 0x07090c, roughness: 1 }),
-    )
-    arch.position.set(0, 2.1, 4.56)
-    tower.add(arch)
-    for (const y of [9, 15]) {
-      const win = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.1, 2.6),
-        new THREE.MeshBasicMaterial({ color: 0xffcf8a, toneMapped: false }),
-      )
-      win.position.set(0, y, 4.56)
-      tower.add(win)
-    }
-
-    tower.position.set(0, 0, -47.2)
-    this.scene.add(tower)
-    this.registerShootable(tower)
-    this.addCollider(-4.6, 4.6, -52, -42.4)
-  }
-
-  private addFire(pos: THREE.Vector3, scale: number, intensity: number, distance: number) {
-    const group = new THREE.Group()
-    group.position.copy(pos)
-    const planes: THREE.Mesh[] = []
-    for (let i = 0; i < 3; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: this.flameTex,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-        opacity: 0.9,
-      })
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.15 * scale, 1.7 * scale), mat)
-      mesh.position.set((i - 1) * 0.36 * scale, (0.55 + i * 0.14) * scale, (i % 2) * 0.22 * scale)
-      mesh.renderOrder = 3
-      planes.push(mesh)
-      group.add(mesh)
-    }
-    const light = new THREE.PointLight(0xff7b29, intensity, distance, 1.8)
-    light.position.set(0, 1.1 * scale, 0)
-    group.add(light)
-    this.scene.add(group)
-    this.fires.push({ planes, light, base: intensity, seed: Math.random() * 20, scale })
-    this.zombieFlameSpots.push({ x: pos.x, y: pos.y + 1.1 * scale, z: pos.z, r: 3.6 * scale })
-  }
-
-  /** 把场景中的火焰与路灯光源同步进感染者着色器（对应原版 blaze / lamp） */
+  /** 把原版路灯与火光坐标同步到感染者和建筑着色器。 */
   fillZombieLights(lamps: THREE.Vector4[], flames: THREE.Vector4[]) {
     for (let i = 0; i < 12; i++) {
       const spot = this.zombieLampSpots[i]
@@ -448,297 +209,6 @@ export class World {
       const spot = this.zombieFlameSpots[i]
       if (spot) flames[i].set(spot.x, spot.y, spot.z, spot.r)
       else flames[i].set(0, -20, 0, 0)
-    }
-  }
-
-  private createCar(x: number, z: number, rotY: number, burning: boolean, color = 0x1b1c1f) {
-    const car = new THREE.Group()
-    const char = new THREE.MeshStandardMaterial({ color, roughness: 0.68, metalness: 0.45 })
-    const glass = new THREE.MeshStandardMaterial({ color: 0x0a0e13, roughness: 0.25, metalness: 0.7 })
-    const tire = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.95 })
-
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.56, 4.15), char)
-    body.position.y = 0.64
-    body.castShadow = true
-    body.receiveShadow = true
-    car.add(body)
-
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.52, 2.05), char)
-    cabin.position.set(0, 1.14, -0.12)
-    cabin.castShadow = true
-    car.add(cabin)
-
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 0.06), glass)
-    windshield.position.set(0, 1.14, 0.95)
-    windshield.rotation.x = -0.42
-    car.add(windshield)
-    const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.38, 0.06), glass)
-    rearGlass.position.set(0, 1.14, -1.18)
-    rearGlass.rotation.x = 0.42
-    car.add(rearGlass)
-
-    for (const wx of [-0.92, 0.92]) {
-      for (const wz of [-1.35, 1.35]) {
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12), tire)
-        wheel.rotation.z = Math.PI / 2
-        wheel.position.set(wx, 0.34, wz)
-        wheel.castShadow = true
-        car.add(wheel)
-      }
-    }
-    // 车头灯残骸
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0x3c3f42, roughness: 0.4, metalness: 0.7 })
-    for (const lx of [-0.62, 0.62]) {
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.08), lampMat)
-      lamp.position.set(lx, 0.68, 2.08)
-      car.add(lamp)
-    }
-
-    car.position.set(x, 0, z)
-    car.rotation.y = rotY
-    this.scene.add(car)
-    this.registerShootable(car)
-    this.addColliderFromObject(car, 0.05)
-    if (burning) {
-      this.addFire(new THREE.Vector3(x, 1.28, z - 0.3), 1.35, 30, 22)
-    }
-  }
-
-  private createTruck(x: number, z: number, rotY: number) {
-    const truck = new THREE.Group()
-    const olive = new THREE.MeshStandardMaterial({ color: 0x39422f, roughness: 0.82, metalness: 0.2 })
-    const darkOlive = new THREE.MeshStandardMaterial({ color: 0x2a3122, roughness: 0.88, metalness: 0.15 })
-    const tire = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.95 })
-    const glass = new THREE.MeshStandardMaterial({ color: 0x0c1116, roughness: 0.25, metalness: 0.65 })
-
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.34, 6.8), darkOlive)
-    chassis.position.y = 0.72
-    chassis.castShadow = true
-    truck.add(chassis)
-
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.55, 2.1), olive)
-    cab.position.set(0, 1.62, 2.15)
-    cab.castShadow = true
-    cab.receiveShadow = true
-    truck.add(cab)
-
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.86, 1.25), olive)
-    hood.position.set(0, 1.12, 3.62)
-    hood.castShadow = true
-    truck.add(hood)
-
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.62, 0.06), glass)
-    windshield.position.set(0, 1.86, 3.22)
-    windshield.rotation.x = -0.16
-    truck.add(windshield)
-
-    const cargo = new THREE.Mesh(new THREE.BoxGeometry(2.42, 2.25, 4.35), olive)
-    cargo.position.set(0, 1.96, -1.05)
-    cargo.castShadow = true
-    cargo.receiveShadow = true
-    truck.add(cargo)
-
-    // 货箱帆布（07 编号）
-    const canvasTex = createTruckTexture()
-    const canvasMat = new THREE.MeshStandardMaterial({ map: canvasTex, roughness: 0.9 })
-    for (const sx of [-1.22, 1.22]) {
-      const side = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.75), canvasMat)
-      side.position.set(sx, 2.02, -1.05)
-      side.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2
-      truck.add(side)
-    }
-
-    for (const wz of [2.5, -0.35, -2.15]) {
-      for (const wx of [-1.06, 1.06]) {
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.34, 14), tire)
-        wheel.rotation.z = Math.PI / 2
-        wheel.position.set(wx, 0.5, wz)
-        wheel.castShadow = true
-        truck.add(wheel)
-      }
-    }
-    // 前保险杠
-    const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.22, 0.2), darkOlive)
-    bumper.position.set(0, 0.72, 4.25)
-    truck.add(bumper)
-
-    truck.position.set(x, 0, z)
-    truck.rotation.y = rotY
-    this.scene.add(truck)
-    this.registerShootable(truck)
-    this.addColliderFromObject(truck, 0.08)
-  }
-
-  private createBarrel(x: number, z: number, color: number, burning = false) {
-    const g = new THREE.Group()
-    const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.34, 0.34, 0.96, 14),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.55 }),
-    )
-    body.position.y = 0.48
-    body.castShadow = true
-    body.receiveShadow = true
-    g.add(body)
-    for (const ry of [0.24, 0.72]) {
-      const ring = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.355, 0.355, 0.05, 14),
-        new THREE.MeshStandardMaterial({ color: 0x16171a, roughness: 0.5, metalness: 0.7 }),
-      )
-      ring.position.y = ry
-      g.add(ring)
-    }
-    g.position.set(x, 0, z)
-    g.rotation.y = x * 1.7
-    this.scene.add(g)
-    this.registerShootable(g)
-    this.addCollider(x - 0.36, x + 0.36, z - 0.36, z + 0.36)
-    if (burning) this.addFire(new THREE.Vector3(x, 1.02, z), 0.8, 16, 14)
-  }
-
-  private createBarrier(x: number, z: number, rotY: number, len = 2.3) {
-    const g = new THREE.Group()
-    const mat = new THREE.MeshStandardMaterial({ color: 0x585c61, roughness: 0.88 })
-    const base = new THREE.Mesh(new THREE.BoxGeometry(len, 0.86, 0.52), mat)
-    base.position.y = 0.43
-    base.castShadow = true
-    base.receiveShadow = true
-    g.add(base)
-    const top = new THREE.Mesh(
-      new THREE.BoxGeometry(len * 0.92, 0.2, 0.4),
-      new THREE.MeshStandardMaterial({ color: 0x6a6e73, roughness: 0.86 }),
-    )
-    top.position.y = 0.94
-    top.castShadow = true
-    g.add(top)
-    // 警示条纹
-    const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(len * 0.8, 0.2, 0.03),
-      new THREE.MeshStandardMaterial({ color: 0x9c7a22, roughness: 0.7, emissive: 0x2a1e06, emissiveIntensity: 0.6 }),
-    )
-    stripe.position.set(0, 0.5, 0.27)
-    g.add(stripe)
-    g.position.set(x, 0, z)
-    g.rotation.y = rotY
-    this.scene.add(g)
-    this.registerShootable(g)
-    this.addColliderFromObject(g, 0.05)
-  }
-
-  private createRubble(x: number, z: number, seed: number) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x33363b, roughness: 0.95 })
-    const mat2 = new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 1 })
-    let s = seed
-    const rnd = () => {
-      s = (s * 9301 + 49297) % 233280
-      return s / 233280
-    }
-    for (let i = 0; i < 7; i++) {
-      const r = 0.14 + rnd() * 0.34
-      const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), i % 3 === 0 ? mat2 : mat)
-      mesh.position.set(x + (rnd() - 0.5) * 1.9, r * 0.62, z + (rnd() - 0.5) * 1.9)
-      mesh.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3)
-      mesh.castShadow = true
-      mesh.receiveShadow = true
-      this.scene.add(mesh)
-      this.shootables.push(mesh)
-    }
-  }
-
-  private createLamp(x: number, z: number, side: -1 | 1, withLight: boolean) {
-    const metal = new THREE.MeshStandardMaterial({ color: 0x101215, roughness: 0.6, metalness: 0.7 })
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.11, 5.7, 8), metal)
-    pole.position.set(x, 2.85, z)
-    pole.castShadow = true
-    this.scene.add(pole)
-    this.shootables.push(pole)
-
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.08, 0.08), metal)
-    arm.position.set(x - side * 0.5, 5.62, z)
-    this.scene.add(arm)
-
-    const head = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.14, 0.28),
-      new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false }),
-    )
-    head.position.set(x - side * 1.02, 5.55, z)
-    this.scene.add(head)
-
-    if (withLight) {
-      const light = new THREE.PointLight(0xffc07a, 20, 17, 1.9)
-      light.position.set(x - side * 1.02, 5.3, z)
-      this.scene.add(light)
-      this.zombieLampSpots.push({ x: x - side * 1.02, y: 5.3, z, r: 5 })
-      // 柔和的地面光斑（用发光平面模拟湿地反光）
-      const pool = new THREE.Mesh(
-        new THREE.CircleGeometry(2.2, 24),
-        new THREE.MeshBasicMaterial({
-          color: 0xffb56a,
-          transparent: true,
-          opacity: 0.06,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        }),
-      )
-      pool.rotation.x = -Math.PI / 2
-      pool.position.set(x - side * 0.8, 0.02, z)
-      this.scene.add(pool)
-    }
-  }
-
-  private buildProps() {
-    // 军卡 07
-    this.createTruck(5.15, 13.4, 0.05)
-
-    // 燃烧的轿车残骸
-    this.createCar(-4.5, 2.2, 0.16, true, 0x1d1c1b)
-    this.createCar(4.75, -7.2, -0.1, false, 0x1a2229)
-    this.createCar(-4.9, -27.5, 0.08, false, 0x241c1c)
-
-    // 燃烧油桶
-    this.createBarrel(-5.9, -12.8, 0x5a2a22, true)
-    this.createBarrel(6.05, -21.5, 0x47231d, true)
-    this.createBarrel(-6.1, -31.5, 0x27364a, false)
-    this.createBarrel(4.2, 21.2, 0x4a3220, false)
-
-    // 混凝土路障
-    this.createBarrier(-2.6, -6.4, 0.18)
-    this.createBarrier(2.4, -16.5, -0.14)
-    this.createBarrier(-0.4, -25.2, 0.08, 2.8)
-    this.createBarrier(2.9, 18.2, -0.2, 2.1)
-    this.createBarrier(-2.8, 10.4, 0.1, 2.1)
-
-    // 瓦砾堆
-    this.createRubble(-6.4, 18.8, 11)
-    this.createRubble(6.3, 0.4, 23)
-    this.createRubble(-6.2, -20.5, 37)
-    this.createRubble(6.2, -33.4, 53)
-    this.createRubble(3.4, -37.5, 71)
-
-    // 路灯
-    this.createLamp(-7.55, 15.5, -1, true)
-    this.createLamp(7.55, 4.2, 1, true)
-    this.createLamp(-7.55, -9.5, -1, true)
-    this.createLamp(7.55, -25.8, 1, true)
-    this.createLamp(-7.55, -27.2, -1, false)
-    this.createLamp(7.55, 17.2, 1, false)
-  }
-
-  private buildWires() {
-    const wireMat = new THREE.LineBasicMaterial({ color: 0x050607, transparent: true, opacity: 0.9 })
-    const spans: Array<[THREE.Vector3, THREE.Vector3]> = [
-      [new THREE.Vector3(-7.0, 5.7, 15.5), new THREE.Vector3(7.0, 5.4, 4.2)],
-      [new THREE.Vector3(7.0, 5.4, 4.2), new THREE.Vector3(-7.0, 5.5, -9.5)],
-      [new THREE.Vector3(-7.0, 5.5, -9.5), new THREE.Vector3(7.0, 5.6, -25.8)],
-      [new THREE.Vector3(-7.0, 5.7, 15.5), new THREE.Vector3(-7.0, 5.5, -9.5)],
-      [new THREE.Vector3(7.0, 5.4, 4.2), new THREE.Vector3(7.0, 5.6, -25.8)],
-    ]
-    for (const [a, b] of spans) {
-      const mid = a.clone().add(b).multiplyScalar(0.5)
-      mid.y -= 0.75
-      const curve = new THREE.QuadraticBezierCurve3(a, mid, b)
-      const pts = curve.getPoints(18)
-      const geo = new THREE.BufferGeometry().setFromPoints(pts)
-      this.scene.add(new THREE.Line(geo, wireMat))
     }
   }
 
@@ -785,12 +255,8 @@ export class World {
       q === 'performance' ? 2600 : q === 'adaptive' ? 4300 : q === 'high' ? 5400 : MAX_RAIN
     this.rainDrawn = Math.min(MAX_RAIN, count)
     this.rain.geometry.setDrawRange(0, this.rainDrawn * 2)
-    const maxPlanes = q === 'performance' ? 2 : 3
-    for (const fire of this.fires) {
-      fire.planes.forEach((p, i) => {
-        p.visible = i < maxPlanes
-      })
-    }
+    const maxPlanes = q === 'performance' ? 3 : 6
+    for (const fire of this.fires) fire.setQuality(maxPlanes)
   }
 
   setReducedLightning(v: boolean) {
@@ -807,7 +273,8 @@ export class World {
       x - radius < this.bounds.minX ||
       x + radius > this.bounds.maxX ||
       z - radius < this.bounds.minZ ||
-      z + radius > this.bounds.maxZ
+      z + radius > this.bounds.maxZ ||
+      !this.isWalkable(x, z, radius)
     ) {
       return false
     }
@@ -891,6 +358,15 @@ export class World {
     }
     pos.x = Math.max(this.bounds.minX + radius, Math.min(this.bounds.maxX - radius, pos.x))
     pos.z = Math.max(this.bounds.minZ + radius, Math.min(this.bounds.maxZ - radius, pos.z))
+
+    // 与原版 move() 相同：超出纵向街道或横向通道时，沿较近的一侧滑回。
+    if (Math.abs(pos.x) > 10.45 && Math.abs(pos.z + 20) > 7.57) {
+      if (Math.abs(pos.x) - 10.45 < Math.abs(pos.z + 20) - 7.57) {
+        pos.x = Math.sign(pos.x) * 10.45
+      } else {
+        pos.z = pos.z > -20 ? -12.43 : -27.57
+      }
+    }
   }
 
   private ensureNavigation() {
@@ -907,7 +383,8 @@ export class World {
       for (let x = 0; x < this.navCols; x++) {
         const wx = minX + (x + 0.5) * this.navCellSize
         const wz = minZ + (z + 0.5) * this.navCellSize
-        this.navBlocked[z * this.navCols + x] = this.colliders.some(
+        const outsideStreet = !this.isWalkable(wx, wz, this.navRadius)
+        this.navBlocked[z * this.navCols + x] = outsideStreet || this.colliders.some(
           (c) =>
             wx > c.minX - this.navRadius &&
             wx < c.maxX + this.navRadius &&
@@ -1129,19 +606,9 @@ export class World {
   }
 
   update(dt: number, time: number, camera: THREE.Camera) {
-    // 火焰闪烁 + 广告牌朝向相机
-    for (const fire of this.fires) {
-      const flick =
-        0.72 + 0.16 * Math.sin(time * 11.3 + fire.seed) + 0.12 * Math.sin(time * 23.7 + fire.seed * 2.1)
-      fire.light.intensity = fire.base * flick
-      fire.planes.forEach((plane, i) => {
-        plane.quaternion.copy(camera.quaternion)
-        plane.rotateZ(Math.sin(time * 5.2 + i * 1.7 + fire.seed) * 0.08)
-        const s = 1 + Math.sin(time * 9.4 + i * 2.3 + fire.seed) * 0.12
-        plane.scale.set(s, 0.9 + (s - 1) * 1.6 + 0.12, 1)
-        ;(plane.material as THREE.MeshBasicMaterial).opacity = 0.72 + 0.24 * flick
-      })
-    }
+    this.sky.position.copy(camera.position)
+    // 火焰噪声、闪烁与朝向相机
+    for (const fire of this.fires) fire.update(time, camera)
     // 霓虹灯管轻微闪烁
     for (const n of this.neonMats) {
       const glitch = Math.sin(time * 13 + n.seed) > 0.985 ? 0.55 : 1

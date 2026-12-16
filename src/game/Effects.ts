@@ -23,6 +23,18 @@ interface Tracer {
   life: number
 }
 
+interface BloodDrop {
+  mesh: THREE.Mesh
+  vx: number
+  vy: number
+  vz: number
+  life: number
+}
+
+interface BloodSplat {
+  mesh: THREE.Mesh
+}
+
 interface BurstOptions {
   count: number
   color: [number, number, number]
@@ -43,8 +55,36 @@ export class Effects {
   private max = 420
   private tracers: Tracer[] = []
   private tracerPool: THREE.Line[] = []
+  private bloodDrops: BloodDrop[] = []
+  private bloodSplats: BloodSplat[] = []
+  private bloodDropGeometry = new THREE.IcosahedronGeometry(0.5, 0)
+  private bloodDropMaterials = [0x771309, 0x480e09].map(
+    (color) => new THREE.MeshBasicMaterial({ color }),
+  )
+  private bloodSplatGeometry = new THREE.PlaneGeometry(1, 1)
+  private bloodSplatMaterial: THREE.MeshBasicMaterial
 
   constructor(private scene: THREE.Scene) {
+    const bloodCanvas = document.createElement('canvas')
+    bloodCanvas.width = bloodCanvas.height = 128
+    const ctx = bloodCanvas.getContext('2d')!
+    const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+    for (const [offset, alpha] of [[0, 1], [0.04, 0.83], [0.11, 0.45], [0.26, 0.18], [0.51, 0.064], [0.77, 0.014], [1, 0]] as const) {
+      gradient.addColorStop(offset, `rgba(255,255,255,${alpha})`)
+    }
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, 128, 128)
+    const bloodTexture = new THREE.CanvasTexture(bloodCanvas)
+    this.bloodSplatMaterial = new THREE.MeshBasicMaterial({
+      color: 0x3d0908,
+      transparent: true,
+      opacity: 0.73,
+      depthWrite: false,
+      map: bloodTexture,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
     this.positions = new Float32Array(this.max * 3)
     this.colors = new Float32Array(this.max * 3)
     for (let i = 0; i < this.max; i++) {
@@ -112,18 +152,51 @@ export class Effects {
     }
   }
 
-  blood(point: THREE.Vector3, dir: THREE.Vector3) {
-    this.burst(point, {
-      count: 12,
-      color: [0.55, 0.05, 0.05],
-      speed: 4.2,
-      spread: 0.9,
-      dir: dir.clone().multiplyScalar(-0.35),
-      cone: 0.9,
-      gravity: 9,
-      life: 0.55,
-    })
-    this.burst(point, { count: 4, color: [0.26, 0.02, 0.02], speed: 1.8, spread: 1.2, gravity: 5, life: 0.7 })
+  /** 对照原版 game.js#spray：实体暗红血滴 + 固定地面血迹。 */
+  blood(point: THREE.Vector3, _dir: THREE.Vector3, headshot = false) {
+    const count = headshot ? 24 : 13
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(
+        this.bloodDropGeometry,
+        this.bloodDropMaterials[Math.floor(Math.random() * this.bloodDropMaterials.length)],
+      )
+      const size = 0.012 + Math.random() * 0.045
+      mesh.scale.set(size, size * (0.6 + Math.random() * 2.27), size)
+      mesh.position.copy(point)
+      this.scene.add(mesh)
+      this.bloodDrops.push({
+        mesh,
+        vx: -1.9 + Math.random() * 3.8,
+        vy: 0.26 + Math.random() * 2.42,
+        vz: -1.8 + Math.random() * 3.6,
+        life: 0.126 + Math.random() * 0.424,
+      })
+    }
+
+    const splat = new THREE.Mesh(this.bloodSplatGeometry, this.bloodSplatMaterial)
+    splat.rotation.x = -Math.PI / 2
+    splat.scale.set(0.78 + Math.random() * 0.59, 0.9 + Math.random() * 0.76, 1)
+    splat.position.set(point.x, 0.019, point.z)
+    splat.renderOrder = 2
+    this.scene.add(splat)
+    this.bloodSplats.push({ mesh: splat })
+    if (this.bloodSplats.length > 38) {
+      const oldest = this.bloodSplats.shift()!
+      this.scene.remove(oldest.mesh)
+    }
+  }
+
+  reset() {
+    for (const drop of this.bloodDrops) this.scene.remove(drop.mesh)
+    for (const splat of this.bloodSplats) this.scene.remove(splat.mesh)
+    for (const tracer of this.tracers) {
+      tracer.line.visible = false
+      this.tracerPool.push(tracer.line)
+    }
+    this.bloodDrops = []
+    this.bloodSplats = []
+    this.tracers = []
+    this.particles = []
   }
 
   spark(point: THREE.Vector3, normal?: THREE.Vector3) {
@@ -180,6 +253,21 @@ export class Effects {
   }
 
   update(dt: number) {
+    // 原版血滴使用独立实体，不与普通火花粒子混用 PointsMaterial。
+    for (let i = this.bloodDrops.length - 1; i >= 0; i--) {
+      const drop = this.bloodDrops[i]
+      drop.life -= dt
+      drop.vy -= 9.66 * dt
+      drop.mesh.position.x += drop.vx * dt
+      drop.mesh.position.y += drop.vy * dt
+      drop.mesh.position.z += drop.vz * dt
+      drop.mesh.rotation.z += 0.24
+      if (drop.life <= 0 || drop.mesh.position.y < 0) {
+        this.scene.remove(drop.mesh)
+        this.bloodDrops.splice(i, 1)
+      }
+    }
+
     // 粒子
     const alive: Particle[] = []
     for (const p of this.particles) {
