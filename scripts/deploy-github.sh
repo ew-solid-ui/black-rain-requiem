@@ -19,6 +19,8 @@ if [ -z "$TOKEN" ]; then
   echo "未找到 GitHub token：请设置 GITHUB_TOKEN，或在 $CONFIG_FILE 中配置 git token" >&2
   exit 1
 fi
+# Git HTTPS 使用 Basic 认证；同一个 token 的 Bearer 认证仅适用于部分 API 请求。
+GIT_AUTH="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '[:space:]')"
 
 # 1. 本地仓库初始化；remote 只保存普通 HTTPS 地址，不写入 token。
 if [ ! -d .git ]; then
@@ -37,10 +39,10 @@ else
   echo "没有需要提交的改动，直接推送当前分支"
 fi
 
-# 2. token 仅通过本次命令的请求头传递，不写入 remote 或 .git/config。
+# 2. token 仅通过本次命令的 Basic 请求头传递，不写入 remote 或 .git/config。
 PUSHED=0
 for attempt in 1 2 3; do
-  if git -c http.extraHeader="Authorization: Bearer ${TOKEN}" \
+  if git -c http.extraHeader="Authorization: Basic ${GIT_AUTH}" \
     push "https://github.com/${REPO_SLUG}.git" "HEAD:${BRANCH}"; then
     PUSHED=1
     break
