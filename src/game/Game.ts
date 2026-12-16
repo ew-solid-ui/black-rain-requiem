@@ -332,12 +332,8 @@ export class Game {
     const far = this.world.spawnPoints.filter((p) => p.distanceTo(playerPos) > 9)
     const list = far.length > 0 ? far : this.world.spawnPoints
     const base = list[Math.floor(Math.random() * list.length)]
-    const pos = new THREE.Vector3(
-      base.x + (Math.random() - 0.5) * 1.4,
-      0,
-      base.z + (Math.random() - 0.5) * 1.4,
-    )
-    this.world.resolveCircle(pos, 0.42)
+    // 使用丧尸实际碰撞半径选点，避免随机偏移把其刷入车辆、油桶或路障。
+    const pos = this.world.findSafeSpawn(base, 0.34)
     const hp = 95 + (this.wave - 1) * 16
     const speed = Math.min(3.25, 1.65 + (this.wave - 1) * 0.12 + Math.random() * 0.35)
     const zombie = new Zombie(this.scene, pos.x, pos.z, {

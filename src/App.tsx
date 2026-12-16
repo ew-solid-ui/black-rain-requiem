@@ -17,7 +17,7 @@ import { PauseModal } from './ui/PauseModal'
 import { GameOverScreen } from './ui/GameOverScreen'
 import { SettingsPanel } from './ui/SettingsPanel'
 
-const VERSION = 'v0.0.2'
+const VERSION = 'v0.0.3'
 
 export function App() {
   let game: Game | null = null

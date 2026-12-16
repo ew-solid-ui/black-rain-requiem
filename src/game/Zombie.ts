@@ -106,7 +106,11 @@ export class Zombie {
   private growlTimer: number
   private knock = new THREE.Vector3()
   private tmpPos = new THREE.Vector3()
+  private navDir = new THREE.Vector3()
   private vtmp = new THREE.Vector3()
+  private blockedTime = 0
+  private detourTime = 0
+  private detourSide: -1 | 1 = 1
 
   constructor(scene: THREE.Scene, x: number, z: number, opts: ZombieSpawnOptions) {
     this.x = x
@@ -194,8 +198,14 @@ export class Zombie {
       if (d < 20) hooks.onGrowl(this)
     }
 
+    const radius = 0.293 * this.scaleFactor
+    world.getSteeringDirection(this.x, this.z, playerPos.x, playerPos.z, radius, this.navDir)
+    const moveAng = Math.atan2(this.navDir.x, this.navDir.z)
+    const faceMovement = d > 1.45 && this.attack === 0 && this.stun <= 0 && this.navDir.lengthSq() > 0.001
+    const desiredAng = faceMovement ? moveAng : ang
+
     let v = this.speed
-    const diff = yawDelta(this.dir, ang)
+    const diff = yawDelta(this.dir, desiredAng)
     this.dir += diff * Math.min(1, dt * 6.44)
     this.yaw = this.dir
 
@@ -238,8 +248,29 @@ export class Zombie {
 
     const nx = dx / d
     const nz = dz / d
-    let ax = nx * v + this.knock.x
-    let az = nz * v + this.knock.z
+    let driveX = this.stun > 0 ? 0 : this.navDir.x * v
+    let driveZ = this.stun > 0 ? 0 : this.navDir.z * v
+
+    // 连续被尸群或凹角卡住时，短暂向侧面绕行；攻击、眩晕和近身纠缠时不抢占移动。
+    const canDetour = this.attack === 0 && this.stun <= 0 && d > 1.35
+    if (this.detourTime > 0 && canDetour) {
+      this.detourTime -= dt
+      const sideX = -this.navDir.z * this.detourSide
+      const sideZ = this.navDir.x * this.detourSide
+      const detourX = this.navDir.x * 0.35 + sideX * 0.94
+      const detourZ = this.navDir.z * 0.35 + sideZ * 0.94
+      const detourLength = Math.hypot(detourX, detourZ) || 1
+      const candidateX = this.x + (detourX / detourLength) * 0.7
+      const candidateZ = this.z + (detourZ / detourLength) * 0.7
+      if (world.isCircleFree(candidateX, candidateZ, radius)) {
+        const detourSpeed = Math.max(v, this.speed * 0.58)
+        driveX = (detourX / detourLength) * detourSpeed
+        driveZ = (detourZ / detourLength) * detourSpeed
+      }
+    }
+
+    let ax = driveX + this.knock.x
+    let az = driveZ + this.knock.z
 
     for (const other of zombies) {
       if (other === this || other.dead) continue
@@ -256,9 +287,26 @@ export class Zombie {
       az -= nz * (0.76 - d) * 15
     }
 
+    const oldX = this.x
+    const oldZ = this.z
+    const intendedX = ax * dt
+    const intendedZ = az * dt
     const pos = this.tmpPos
-    pos.set(this.x + ax * dt, 0, this.z + az * dt)
-    world.resolveCircle(pos, 0.293 * this.scaleFactor)
+    pos.set(oldX + intendedX, 0, oldZ + intendedZ)
+    world.resolveCircle(pos, radius)
+    const moved = Math.hypot(pos.x - oldX, pos.z - oldZ)
+    const intended = Math.hypot(intendedX, intendedZ)
+    if (intended > 0.004 && moved < intended * 0.18) {
+      this.blockedTime += dt
+    } else {
+      this.blockedTime = Math.max(0, this.blockedTime - dt * 2)
+    }
+    if (this.blockedTime > 0.38 && this.detourTime <= 0) {
+      this.detourTime = 0.55 + Math.random() * 0.3
+      this.detourSide = Math.random() < 0.5 ? -1 : 1
+      this.blockedTime = 0
+    }
+
     this.x = pos.x
     this.z = pos.z
     this.knock.multiplyScalar(Math.max(0, 1 - 7 * dt))

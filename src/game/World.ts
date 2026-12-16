@@ -92,6 +92,13 @@ export class World {
   private onThunder?: (delay: number) => void
   private neonMats: Array<{ mat: THREE.MeshBasicMaterial; base: number; seed: number }> = []
   private signIndex = 0
+  private readonly navCellSize = 0.5
+  private readonly navRadius = 0.38
+  private navCols = 0
+  private navRows = 0
+  private navBlocked = new Uint8Array()
+  private navDistance = new Float32Array()
+  private navTargetCell = -1
 
   constructor(
     private scene: THREE.Scene,
@@ -795,33 +802,319 @@ export class World {
     this.moon.castShadow = enabled
   }
 
-  resolveCircle(pos: { x: number; z: number }, radius: number) {
+  isCircleFree(x: number, z: number, radius: number) {
+    if (
+      x - radius < this.bounds.minX ||
+      x + radius > this.bounds.maxX ||
+      z - radius < this.bounds.minZ ||
+      z + radius > this.bounds.maxZ
+    ) {
+      return false
+    }
+    const r2 = radius * radius
     for (const c of this.colliders) {
-      const nx = Math.max(c.minX, Math.min(pos.x, c.maxX))
-      const nz = Math.max(c.minZ, Math.min(pos.z, c.maxZ))
-      const dx = pos.x - nx
-      const dz = pos.z - nz
-      const d2 = dx * dx + dz * dz
-      if (d2 < radius * radius) {
-        if (d2 > 1e-6) {
-          const d = Math.sqrt(d2)
-          pos.x = nx + (dx / d) * radius
-          pos.z = nz + (dz / d) * radius
-        } else {
-          const dl = pos.x - c.minX
-          const dr = c.maxX - pos.x
-          const dt = pos.z - c.minZ
-          const db = c.maxZ - pos.z
-          const m = Math.min(dl, dr, dt, db)
-          if (m === dl) pos.x = c.minX - radius
-          else if (m === dr) pos.x = c.maxX + radius
-          else if (m === dt) pos.z = c.minZ - radius
-          else pos.z = c.maxZ + radius
+      const nx = Math.max(c.minX, Math.min(x, c.maxX))
+      const nz = Math.max(c.minZ, Math.min(z, c.maxZ))
+      const dx = x - nx
+      const dz = z - nz
+      if (dx * dx + dz * dz < r2) return false
+    }
+    return true
+  }
+
+  /** 在刷新点附近寻找满足碰撞体积的位置，避免随机偏移把丧尸放进车辆或路障。 */
+  findSafeSpawn(base: THREE.Vector3, radius = 0.3) {
+    const candidate = new THREE.Vector3()
+    for (let i = 0; i < 18; i++) {
+      const angle = Math.random() * Math.PI * 2
+      const distance = 0.25 + Math.random() * 1.35
+      candidate.set(base.x + Math.cos(angle) * distance, 0, base.z + Math.sin(angle) * distance)
+      if (this.isCircleFree(candidate.x, candidate.z, radius)) return candidate
+    }
+    if (this.isCircleFree(base.x, base.z, radius)) return base.clone()
+
+    // 后续若调整街道道具，随机点全部失败时仍向外搜索，而不是强行生成在碰撞体内。
+    for (let ring = 1; ring <= 8; ring++) {
+      const distance = ring * 0.55
+      for (let i = 0; i < 16; i++) {
+        const angle = (i / 16) * Math.PI * 2
+        const x = base.x + Math.cos(angle) * distance
+        const z = base.z + Math.sin(angle) * distance
+        if (this.isCircleFree(x, z, radius)) return new THREE.Vector3(x, 0, z)
+      }
+    }
+
+    // 极端情况下扫描整条街道，选择距离原刷新点最近的安全格，绝不返回墙内坐标。
+    let best: THREE.Vector3 | null = null
+    let bestDistance = Infinity
+    for (let z = this.bounds.minZ + radius; z <= this.bounds.maxZ - radius; z += 0.75) {
+      for (let x = this.bounds.minX + radius; x <= this.bounds.maxX - radius; x += 0.75) {
+        if (!this.isCircleFree(x, z, radius)) continue
+        const distance = (x - base.x) ** 2 + (z - base.z) ** 2
+        if (distance < bestDistance) {
+          bestDistance = distance
+          best = new THREE.Vector3(x, 0, z)
         }
       }
     }
-    pos.x = Math.max(this.bounds.minX, Math.min(this.bounds.maxX, pos.x))
-    pos.z = Math.max(this.bounds.minZ, Math.min(this.bounds.maxZ, pos.z))
+    if (best) return best
+    throw new Error('World has no safe zombie spawn position')
+  }
+
+  resolveCircle(pos: { x: number; z: number }, radius: number) {
+    // 多次迭代，避免从一个碰撞体推出后又进入另一个相邻碰撞体。
+    for (let pass = 0; pass < 3; pass++) {
+      for (const c of this.colliders) {
+        const nx = Math.max(c.minX, Math.min(pos.x, c.maxX))
+        const nz = Math.max(c.minZ, Math.min(pos.z, c.maxZ))
+        const dx = pos.x - nx
+        const dz = pos.z - nz
+        const d2 = dx * dx + dz * dz
+        if (d2 < radius * radius) {
+          if (d2 > 1e-6) {
+            const d = Math.sqrt(d2)
+            pos.x = nx + (dx / d) * radius
+            pos.z = nz + (dz / d) * radius
+          } else {
+            const dl = pos.x - c.minX
+            const dr = c.maxX - pos.x
+            const dt = pos.z - c.minZ
+            const db = c.maxZ - pos.z
+            const m = Math.min(dl, dr, dt, db)
+            if (m === dl) pos.x = c.minX - radius
+            else if (m === dr) pos.x = c.maxX + radius
+            else if (m === dt) pos.z = c.minZ - radius
+            else pos.z = c.maxZ + radius
+          }
+        }
+      }
+    }
+    pos.x = Math.max(this.bounds.minX + radius, Math.min(this.bounds.maxX - radius, pos.x))
+    pos.z = Math.max(this.bounds.minZ + radius, Math.min(this.bounds.maxZ - radius, pos.z))
+  }
+
+  private ensureNavigation() {
+    if (this.navCols > 0) return
+    const minX = this.bounds.minX
+    const minZ = this.bounds.minZ
+    this.navCols = Math.ceil((this.bounds.maxX - minX) / this.navCellSize)
+    this.navRows = Math.ceil((this.bounds.maxZ - minZ) / this.navCellSize)
+    const count = this.navCols * this.navRows
+    this.navBlocked = new Uint8Array(count)
+    this.navDistance = new Float32Array(count)
+
+    for (let z = 0; z < this.navRows; z++) {
+      for (let x = 0; x < this.navCols; x++) {
+        const wx = minX + (x + 0.5) * this.navCellSize
+        const wz = minZ + (z + 0.5) * this.navCellSize
+        this.navBlocked[z * this.navCols + x] = this.colliders.some(
+          (c) =>
+            wx > c.minX - this.navRadius &&
+            wx < c.maxX + this.navRadius &&
+            wz > c.minZ - this.navRadius &&
+            wz < c.maxZ + this.navRadius,
+        )
+          ? 1
+          : 0
+      }
+    }
+  }
+
+  private navCell(x: number, z: number) {
+    const cx = Math.max(
+      0,
+      Math.min(this.navCols - 1, Math.floor((x - this.bounds.minX) / this.navCellSize)),
+    )
+    const cz = Math.max(
+      0,
+      Math.min(this.navRows - 1, Math.floor((z - this.bounds.minZ) / this.navCellSize)),
+    )
+    return { cx, cz, index: cz * this.navCols + cx }
+  }
+
+  private nearestOpenNavCell(index: number) {
+    if (!this.navBlocked[index]) return index
+    const cx = index % this.navCols
+    const cz = Math.floor(index / this.navCols)
+    let best = -1
+    let bestDistance = Infinity
+    for (let r = 1; r <= 7; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue
+          const x = cx + dx
+          const z = cz + dz
+          if (x < 0 || z < 0 || x >= this.navCols || z >= this.navRows) continue
+          const next = z * this.navCols + x
+          if (this.navBlocked[next]) continue
+          const d = dx * dx + dz * dz
+          if (d < bestDistance) {
+            bestDistance = d
+            best = next
+          }
+        }
+      }
+      if (best >= 0) return best
+    }
+    return -1
+  }
+
+  /** 从玩家所在网格向外做八方向 BFS，供所有感染者共享绕行距离场。 */
+  private updateNavigation(targetX: number, targetZ: number) {
+    this.ensureNavigation()
+    const target = this.nearestOpenNavCell(this.navCell(targetX, targetZ).index)
+    if (target < 0 || target === this.navTargetCell) return
+    this.navTargetCell = target
+    this.navDistance.fill(-1)
+    this.navDistance[target] = 0
+    const queue = new Int32Array(this.navCols * this.navRows)
+    let head = 0
+    let tail = 0
+    queue[tail++] = target
+
+    while (head < tail) {
+      const current = queue[head++]
+      const cx = current % this.navCols
+      const cz = Math.floor(current / this.navCols)
+      const nextDistance = this.navDistance[current] + 1
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dz === 0) continue
+          const x = cx + dx
+          const z = cz + dz
+          if (x < 0 || z < 0 || x >= this.navCols || z >= this.navRows) continue
+          if (dx !== 0 && dz !== 0) {
+            // 禁止从两个对角相接的碰撞体之间斜穿。
+            if (this.navBlocked[cz * this.navCols + x] || this.navBlocked[z * this.navCols + cx]) continue
+          }
+          const next = z * this.navCols + x
+          if (this.navBlocked[next] || this.navDistance[next] >= 0) continue
+          this.navDistance[next] = nextDistance
+          queue[tail++] = next
+        }
+      }
+    }
+  }
+
+  /** 线段是否碰到按角色半径膨胀后的矩形碰撞体。 */
+  private segmentBlocked(x1: number, z1: number, x2: number, z2: number, radius: number) {
+    const dx = x2 - x1
+    const dz = z2 - z1
+    for (const c of this.colliders) {
+      const minX = c.minX - radius
+      const maxX = c.maxX + radius
+      const minZ = c.minZ - radius
+      const maxZ = c.maxZ + radius
+      let enter = 0
+      let exit = 1
+      if (Math.abs(dx) < 1e-8) {
+        if (x1 < minX || x1 > maxX) continue
+      } else {
+        let t1 = (minX - x1) / dx
+        let t2 = (maxX - x1) / dx
+        if (t1 > t2) [t1, t2] = [t2, t1]
+        enter = Math.max(enter, t1)
+        exit = Math.min(exit, t2)
+        if (exit < enter) continue
+      }
+      if (Math.abs(dz) < 1e-8) {
+        if (z1 < minZ || z1 > maxZ) continue
+      } else {
+        let t1 = (minZ - z1) / dz
+        let t2 = (maxZ - z1) / dz
+        if (t1 > t2) [t1, t2] = [t2, t1]
+        enter = Math.max(enter, t1)
+        exit = Math.min(exit, t2)
+        if (exit < enter) continue
+      }
+      if (exit >= 0 && enter <= 1) return true
+    }
+    return false
+  }
+
+  /**
+   * 返回下一步移动方向。直线可达时直接追击；否则沿距离场选择更接近玩家的相邻网格。
+   * out 由调用方复用，避免每只僵尸每帧创建向量。
+   */
+  getSteeringDirection(
+    x: number,
+    z: number,
+    targetX: number,
+    targetZ: number,
+    radius: number,
+    out: THREE.Vector3,
+  ) {
+    const dx = targetX - x
+    const dz = targetZ - z
+    const distance = Math.hypot(dx, dz)
+    if (distance < 1e-5) {
+      out.set(0, 0, 0)
+      return out
+    }
+    const directX = dx / distance
+    const directZ = dz / distance
+    if (!this.segmentBlocked(x, z, targetX, targetZ, radius)) {
+      out.set(directX, 0, directZ)
+      return out
+    }
+
+    this.updateNavigation(targetX, targetZ)
+    const cell = this.navCell(x, z)
+    const currentDistance = this.navDistance[cell.index]
+    let best = -1
+    let bestScore = Infinity
+    let bestDirX = directX
+    let bestDirZ = directZ
+
+    for (let nz = -1; nz <= 1; nz++) {
+      for (let nx = -1; nx <= 1; nx++) {
+        if (nx === 0 && nz === 0) continue
+        const cx = cell.cx + nx
+        const cz = cell.cz + nz
+        if (cx < 0 || cz < 0 || cx >= this.navCols || cz >= this.navRows) continue
+        const index = cz * this.navCols + cx
+        const value = this.navDistance[index]
+        if (value < 0 || this.navBlocked[index]) continue
+        // 当前格被击退到膨胀区时，允许走向任意可达格；正常情况下只向下一格距离前进。
+        if (currentDistance >= 0 && value > currentDistance) continue
+        const wx = this.bounds.minX + (cx + 0.5) * this.navCellSize
+        const wz = this.bounds.minZ + (cz + 0.5) * this.navCellSize
+        const vx = wx - x
+        const vz = wz - z
+        const len = Math.hypot(vx, vz) || 1
+        const dirX = vx / len
+        const dirZ = vz / len
+        const alignment = 1 - (dirX * directX + dirZ * directZ)
+        const score = value + alignment * 0.08
+        if (score < bestScore) {
+          bestScore = score
+          best = index
+          bestDirX = dirX
+          bestDirZ = dirZ
+        }
+      }
+    }
+
+    if (best >= 0) {
+      out.set(bestDirX, 0, bestDirZ)
+      return out
+    }
+
+    // 距离场尚未覆盖或在凹角处没有下层格时，沿两侧试探，优先选择更接近目标的一侧。
+    for (const side of [1, -1]) {
+      for (const angle of [Math.PI / 2, Math.PI / 3, (Math.PI * 2) / 3]) {
+        const cos = Math.cos(angle)
+        const sin = Math.sin(angle)
+        const dirX = directX * cos - directZ * sin * side
+        const dirZ = directX * sin * side + directZ * cos
+        if (!this.segmentBlocked(x, z, x + dirX * 0.9, z + dirZ * 0.9, radius)) {
+          out.set(dirX, 0, dirZ)
+          return out
+        }
+      }
+    }
+    out.set(directX, 0, directZ)
+    return out
   }
 
   /** 视线遮挡检测：从起点到终点是否被建筑/道具挡住 */
