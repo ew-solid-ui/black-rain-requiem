@@ -9,7 +9,6 @@ interface HudProps {
   hit: () => { id: number; head: boolean } | null
   damageTick: () => number
   message: () => { id: number; text: string } | null
-  toast: () => { id: number; text: string } | null
 }
 
 const PX_PER_DEG = 3.6
@@ -230,15 +229,6 @@ export function Hud(props: HudProps) {
       {/* 低血量常驻红边 */}
       <Show when={healthCritical() && props.state.phase === 'playing'}>
         <Flex class="low-health" />
-      </Show>
-
-      {/* 拾取提示 */}
-      <Show when={props.toast()} keyed>
-        {(t) => (
-          <Text class="ui-inherit hud-toast">
-            {t.text}
-          </Text>
-        )}
       </Show>
 
       {/* HUD 隐藏时的恢复提示 */}

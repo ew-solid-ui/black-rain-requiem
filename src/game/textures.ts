@@ -30,68 +30,6 @@ function toTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1, srgb = t
   return tex
 }
 
-/** 湿沥青路面贴图 + 粗糙度贴图（水洼处更光滑，更容易反光） */
-export function createAsphaltTextures() {
-  const size = 512
-  const { canvas, ctx } = makeCanvas(size, size)
-  ctx.fillStyle = '#1a1d21'
-  ctx.fillRect(0, 0, size, size)
-  const rnd = mulberry32(1337)
-  // 细碎颗粒
-  for (let i = 0; i < 5200; i++) {
-    const x = rnd() * size
-    const y = rnd() * size
-    const v = 22 + Math.floor(rnd() * 34)
-    ctx.fillStyle = `rgba(${v},${v + 2},${v + 4},${0.25 + rnd() * 0.35})`
-    ctx.fillRect(x, y, 1 + rnd() * 2.4, 1 + rnd() * 2.4)
-  }
-  // 裂缝
-  ctx.strokeStyle = 'rgba(6,7,9,0.55)'
-  for (let i = 0; i < 14; i++) {
-    ctx.lineWidth = 0.8 + rnd() * 1.4
-    let x = rnd() * size
-    let y = rnd() * size
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    for (let j = 0; j < 6; j++) {
-      x += (rnd() - 0.5) * 46
-      y += (rnd() - 0.5) * 46
-      ctx.lineTo(x, y)
-    }
-    ctx.stroke()
-  }
-  // 水洼色块
-  const rough = makeCanvas(size, size)
-  rough.ctx.fillStyle = '#a6a6a6'
-  rough.ctx.fillRect(0, 0, size, size)
-  for (let i = 0; i < 9; i++) {
-    const x = rnd() * size
-    const y = rnd() * size
-    const r = 30 + rnd() * 60
-    const grad = ctx.createRadialGradient(x, y, 4, x, y, r)
-    grad.addColorStop(0, 'rgba(9,12,16,0.72)')
-    grad.addColorStop(0.65, 'rgba(14,18,23,0.36)')
-    grad.addColorStop(1, 'rgba(20,24,28,0)')
-    ctx.fillStyle = grad
-    ctx.beginPath()
-    ctx.ellipse(x, y, r, r * (0.5 + rnd() * 0.4), rnd() * 3, 0, Math.PI * 2)
-    ctx.fill()
-
-    const rgrad = rough.ctx.createRadialGradient(x, y, 2, x, y, r)
-    rgrad.addColorStop(0, 'rgba(10,10,10,0.95)')
-    rgrad.addColorStop(0.7, 'rgba(40,40,40,0.55)')
-    rgrad.addColorStop(1, 'rgba(90,90,90,0)')
-    rough.ctx.fillStyle = rgrad
-    rough.ctx.beginPath()
-    rough.ctx.ellipse(x, y, r, r * 0.65, rnd() * 3, 0, Math.PI * 2)
-    rough.ctx.fill()
-  }
-  return {
-    map: toTexture(canvas, 6, 9),
-    roughnessMap: toTexture(rough.canvas, 6, 9, false),
-  }
-}
-
 /** 建筑立面：墙面 + 斑驳痕迹 + 明暗窗户，同时输出自发光贴图 */
 export function createFacadeTextures(seed: number) {
   const rnd = mulberry32(seed)

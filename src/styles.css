@@ -321,6 +321,39 @@ body {
   color: #a9a394;
 }
 
+.title-loading {
+  width: min(310px, 42vw);
+  --ew-loading-overlay-color: #c9c3b5;
+  --ew-loading-overlay-fill: #d9c9a8;
+  --ew-loading-overlay-track: rgba(236, 231, 220, 0.14);
+}
+
+.title-loading .ew-loading-overlay__content {
+  gap: 6px;
+}
+
+.title-loading .ew-loading-overlay__label,
+.title-loading .ew-loading-overlay__percent {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.title-loading.ew-loading-overlay--error {
+  width: auto;
+}
+
+.title-loading.ew-loading-overlay--error .ew-loading-overlay__content {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+
+.title-loading .ew-btn {
+  flex: none;
+}
+
 .hint-pulse {
   width: 8px;
   height: 8px;
@@ -962,23 +995,6 @@ body {
   animation: lowHealthPulse 1.6s ease-in-out infinite;
 }
 
-.hud-toast {
-  position: absolute;
-  bottom: 118px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px 18px;
-  font-size: 13px;
-  letter-spacing: 0.1em;
-  color: #f2ede2;
-  white-space: nowrap;
-  background: rgba(8, 11, 15, 0.78);
-  border: 1px solid rgba(255, 200, 120, 0.25);
-  border-left: 2px solid #ffb347;
-  backdrop-filter: blur(8px);
-  animation: toastIn 2.8s ease forwards;
-}
-
 .hud-restore-hint {
   position: absolute;
   bottom: 24px;
@@ -990,6 +1006,30 @@ body {
   font-size: 12px;
   letter-spacing: 0.12em;
   color: rgba(236, 231, 220, 0.5);
+}
+
+/* 全局 Toast 仍保持游戏 HUD 的深色细边风格。 */
+.game-toasts.ew-toaster {
+  --ew-z-toast: 45;
+}
+
+.game-toasts .ew-message {
+  --ew-message-bg: rgba(8, 11, 15, 0.9);
+  --ew-message-color: #f2ede2;
+  --ew-message-border-color: rgba(255, 200, 120, 0.25);
+  --ew-message-radius: 2px;
+  --ew-message-padding: 8px 18px;
+  border-left: 2px solid #ffb347;
+  backdrop-filter: blur(8px);
+  letter-spacing: 0.08em;
+}
+
+.game-toasts .ew-message-success {
+  border-left-color: #8fc9a5;
+}
+
+.game-toasts .ew-message-warning {
+  border-left-color: #e2473a;
 }
 
 /* ---------- 弹窗（暂停 / 设置） ---------- */
@@ -1354,24 +1394,6 @@ body {
   }
   50% {
     opacity: 1;
-  }
-}
-
-@keyframes toastIn {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, 10px);
-  }
-  9% {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-  82% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -6px);
   }
 }
 

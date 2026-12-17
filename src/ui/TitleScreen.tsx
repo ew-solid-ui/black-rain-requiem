@@ -1,10 +1,16 @@
 import { For, Show } from 'solid-js'
-import { Button, Card, Flex, Kbd, Link, List, ListItem, Paragraph, Text, Title } from 'ew-solid-ui'
+import { Button, Card, Flex, Kbd, Link, List, ListItem, LoadingOverlay, Paragraph, Text, Title } from 'ew-solid-ui'
 
 interface TitleScreenProps {
   best: number
   version: string
+  ready: boolean
+  loading: boolean
+  progress: number
+  decoding: boolean
+  error: boolean
   onDeploy: () => void
+  onRetry: () => void
 }
 
 const FRIEND_LINKS = [
@@ -52,15 +58,40 @@ export function TitleScreen(props: TitleScreenProps) {
             </Paragraph>
           </Flex>
           <Flex align="center" wrap gap={22} class="title-actions">
-            <Button variant="primary" size="lg" class="deploy-btn" onClick={() => props.onDeploy()}>
-              部署开始
+            <Button
+              variant="primary"
+              size="lg"
+              class="deploy-btn"
+              disabled={!props.ready}
+              onClick={() => props.onDeploy()}
+            >
+              {props.ready ? '部署开始' : '正在准备街区'}
             </Button>
-            <Flex align="center" gap={8} class="title-start-hint">
-              <Flex class="hint-pulse" />
-              <Text class="ui-inherit">点击部署后锁定鼠标</Text>
-              <Kbd size="sm" keys={['Esc']} />
-              <Text class="ui-inherit">暂停行动</Text>
-            </Flex>
+            <Show
+              when={props.loading || props.error}
+              fallback={
+                <Flex align="center" gap={8} class="title-start-hint">
+                  <Flex class="hint-pulse" />
+                  <Text class="ui-inherit">点击部署后锁定鼠标</Text>
+                  <Kbd size="sm" keys={['Esc']} />
+                  <Text class="ui-inherit">暂停行动</Text>
+                </Flex>
+              }
+            >
+              <LoadingOverlay
+                variant="inline"
+                backdrop={false}
+                visible
+                error={props.error}
+                errorLabel="街区资源加载失败，请重试"
+                retryLabel="重新加载"
+                onRetry={props.onRetry}
+                indeterminate={!props.error && (props.decoding || props.progress === 0)}
+                progress={props.progress}
+                label={props.decoding ? '正在解压与解码模型' : '正在加载街区模型'}
+                class="title-loading"
+              />
+            </Show>
           </Flex>
           <Show when={props.best > 0}>
             <Flex align="center" gap={5} class="title-best">

@@ -101,21 +101,3 @@ export function createOriginalGroundMarkings() {
   texture.anisotropy = 8
   return texture
 }
-
-export function createGroundMarkingsMesh() {
-  const geometry = new THREE.PlaneGeometry(128, 128)
-  const material = new THREE.MeshBasicMaterial({
-    map: createOriginalGroundMarkings(),
-    transparent: true,
-    depthWrite: false,
-    opacity: 0.86,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  })
-  const mesh = new THREE.Mesh(geometry, material)
-  mesh.rotation.x = -Math.PI / 2
-  mesh.position.set(0, 0.006, -14)
-  mesh.renderOrder = 1
-  return mesh
-}

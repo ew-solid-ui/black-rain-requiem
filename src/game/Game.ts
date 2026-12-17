@@ -58,6 +58,7 @@ export class Game {
   private hudHidden = false
   private pendingLockAt = 0
   private lastFov = 74
+  private frameCount = 0
   private raf = 0
   private lastTs = 0
   private disposed = false
@@ -156,6 +157,8 @@ export class Game {
     this.camera.aspect = w / h || 1
     this.camera.updateProjectionMatrix()
     this.weapon.resize(this.camera.aspect)
+    const drawingSize = this.renderer.getDrawingBufferSize(new THREE.Vector2())
+    this.world.resizeGround(drawingSize.x, drawingSize.y)
   }
 
   /** 应用设置（灵敏度 / 画质 / 音量 / 减少闪电） */
@@ -500,7 +503,13 @@ export class Game {
     this.time += dt
     this.setMenuCamera(this.menuTime)
     this.weapon.group.visible = false
-    this.world.update(dt, this.time, this.camera)
+    this.world.update(
+      dt,
+      this.time,
+      this.camera,
+      this.player.flashlightOn ? 0.702 : 0,
+      this.weapon.muzzleFire * this.weapon.muzzleFire,
+    )
     this.effects.update(dt)
   }
 
@@ -608,19 +617,37 @@ export class Game {
     }
 
     this.effects.update(dt)
-    this.world.update(dt, this.time, this.camera)
+    this.world.update(
+      dt,
+      this.time,
+      this.camera,
+      this.player.flashlightOn ? 0.702 : 0,
+      this.weapon.muzzleFire * this.weapon.muzzleFire,
+    )
     this.syncHud()
   }
 
   private updatePaused(dt: number) {
     this.time += dt
-    this.world.update(dt, this.time, this.camera)
+    this.world.update(
+      dt,
+      this.time,
+      this.camera,
+      this.player.flashlightOn ? 0.702 : 0,
+      this.weapon.muzzleFire * this.weapon.muzzleFire,
+    )
   }
 
   private updateGameOver(dt: number) {
     this.time += dt
     this.weapon.group.visible = false
-    this.world.update(dt, this.time, this.camera)
+    this.world.update(
+      dt,
+      this.time,
+      this.camera,
+      this.player.flashlightOn ? 0.702 : 0,
+      this.weapon.muzzleFire * this.weapon.muzzleFire,
+    )
     this.effects.update(dt)
     for (const z of this.zombies) {
       z.update(dt, this.time, this.player.pos, this.zombies, this.world, this.zombieHooks)
@@ -664,6 +691,11 @@ export class Game {
       this.camera,
       this.world,
     )
+    const torch = this.player.flashlightOn ? 0.702 : 0
+    const muzzleBang = this.weapon.muzzleFire * this.weapon.muzzleFire
+    if (this.frameCount % this.world.reflectionInterval === 0) {
+      this.world.renderGroundReflection(this.renderer, this.camera)
+    }
     this.renderer.autoClear = true
     this.renderer.render(this.scene, this.camera)
     if (this.weapon.group.visible) {
@@ -677,6 +709,7 @@ export class Game {
       this.renderer.render(this.weapon.viewModel, this.weapon.viewCamera)
       this.renderer.autoClear = true
     }
+    this.frameCount += 1
   }
 
   dispose() {

@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import type { Collider, QualityLevel } from './types'
-import { createAsphaltTextures } from './textures'
 import { buildOriginalDistrict } from './districtLayout'
 import { createOriginalSky, getDistrictMaterial } from './districtMaterials'
-import { createGroundMarkingsMesh } from './groundMarkings'
+import { createOriginalGroundMarkings } from './groundMarkings'
 import { Fire, createFireGlowTexture } from './Fire'
+import { Ground } from './Ground'
 
 interface WorldOptions {
   onThunder?: (delay: number) => void
@@ -65,6 +65,7 @@ export class World {
   private baseHemi = 0.72
   private baseMoon = 0.62
   private fires: Fire[] = []
+  private ground: Ground | null = null
   /** 闪电强度 0..1，供感染者着色器同步 */
   flashLevel = 0
   private zombieLampSpots: Array<{ x: number; y: number; z: number; r: number }> = []
@@ -129,23 +130,10 @@ export class World {
   }
 
   private buildOriginalStreet() {
-    const asphalt = createAsphaltTextures()
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(128, 128),
-      new THREE.MeshStandardMaterial({
-        map: asphalt.map,
-        roughnessMap: asphalt.roughnessMap,
-        color: 0x8d9295,
-        roughness: 0.34,
-        metalness: 0.22,
-      }),
-    )
-    ground.rotation.x = -Math.PI / 2
-    ground.position.set(0, -0.018, -14)
-    ground.receiveShadow = true
-    this.scene.add(ground)
-    this.shootables.push(ground)
-    this.scene.add(createGroundMarkingsMesh())
+    const ground = new Ground(createOriginalGroundMarkings())
+    this.ground = ground
+    this.scene.add(ground.mesh)
+    this.shootables.push(ground.mesh)
 
     buildOriginalDistrict({
       scene: this.scene,
@@ -248,6 +236,22 @@ export class World {
   }
 
   private rainData: Array<{ x: number; y: number; z: number; len: number }> = []
+
+  resizeGround(width: number, height: number) {
+    this.ground?.resize(width, height, this.quality)
+  }
+
+  get reflectionInterval() {
+    return this.ground?.reflectionInterval ?? 3
+  }
+
+  renderGroundReflection(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
+    if (!this.ground) return
+    const rainVisible = this.rain.visible
+    this.rain.visible = false
+    this.ground.renderReflection(renderer, this.scene, camera)
+    this.rain.visible = rainVisible
+  }
 
   setQuality(q: QualityLevel) {
     this.quality = q
@@ -605,8 +609,9 @@ export class World {
     return hits.length > 0
   }
 
-  update(dt: number, time: number, camera: THREE.Camera) {
+  update(dt: number, time: number, camera: THREE.PerspectiveCamera, torch = 0.702, bang = 0) {
     this.sky.position.copy(camera.position)
+    this.ground?.update(time, camera, this.flashLevel, torch, bang, this)
     // 火焰噪声、闪烁与朝向相机
     for (const fire of this.fires) fire.update(time, camera)
     // 霓虹灯管轻微闪烁

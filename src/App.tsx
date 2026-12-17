@@ -1,9 +1,9 @@
 import { Show, createMemo, createSignal, onCleanup } from 'solid-js'
 import { createStore } from 'solid-js/store'
-import { Button, Canvas, Flex, Icon, Layout, Modal, type CanvasContext } from 'ew-solid-ui'
-import { createFullscreen, useStorage } from 'ew-solid-ui/headless'
+import { Button, Canvas, Flex, Icon, Layout, Modal, Toasts, Tooltip, toast, type CanvasContext } from 'ew-solid-ui'
+import { createAssetProgress, createFullscreen, useStorage } from 'ew-solid-ui/headless'
 import { Game } from './game/Game'
-import { loadZombieVault } from './game/zombieModel'
+import { loadZombieVault, subscribeVaultProgress } from './game/zombieModel'
 import {
   DEFAULT_SETTINGS,
   INITIAL_HUD,
@@ -22,22 +22,24 @@ const VERSION = 'v0.0.1'
 
 export function App() {
   let game: Game | null = null
+  let canvasContext: CanvasContext | null = null
   let hitSeq = 0
   let msgSeq = 0
-  let toastSeq = 0
   let hitTimer = 0
   let msgTimer = 0
-  let toastTimer = 0
 
   const [hud, setHud] = createStore<HudState>({ ...INITIAL_HUD })
   const [heading, setHeading] = createSignal(0)
   const [hit, setHit] = createSignal<{ id: number; head: boolean } | null>(null)
   const [damageTick, setDamageTick] = createSignal(0)
   const [message, setMessage] = createSignal<{ id: number; text: string } | null>(null)
-  const [toast, setToast] = createSignal<{ id: number; text: string } | null>(null)
   const [stats, setStats] = createSignal<GameOverStats | null>(null)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
+  const [gameReady, setGameReady] = createSignal(false)
+  const [loadError, setLoadError] = createSignal(false)
+  const [decoding, setDecoding] = createSignal(false)
   const fullscreen = createFullscreen()
+  const assets = createAssetProgress({ total: 1 })
 
   const settingsStore = useStorage<GameSettings>('black-rain:settings', DEFAULT_SETTINGS)
   const bestStore = useStorage<number>('black-rain:best', 0)
@@ -55,9 +57,18 @@ export function App() {
     },
     onDamaged: () => setDamageTick((v) => v + 1),
     onToast: (text: string) => {
-      window.clearTimeout(toastTimer)
-      setToast({ id: ++toastSeq, text })
-      toastTimer = window.setTimeout(() => setToast(null), 2800)
+      const type = text.includes('已满') || text.includes('没有医疗包') || text.includes('失败')
+        ? 'warning'
+        : text.includes('完成') || text.includes('已拾取')
+          ? 'success'
+          : 'info'
+      toast[type](text, {
+        duration: 2800,
+        position: 'bottom',
+        offset: 104,
+        center: true,
+        maxCount: 2,
+      })
     },
     onMessage: (text: string) => {
       window.clearTimeout(msgTimer)
@@ -68,20 +79,30 @@ export function App() {
       setStats(s)
       if (s.newBest) bestStore.setValue(s.score)
       setMessage(null)
-      setToast(null)
+      toast.clear()
       setHit(null)
     },
     onPaused: () => undefined,
   }
 
   let cancelled = false
+  let retryGeneration = 0
+
+  const unsubscribeVaultProgress = subscribeVaultProgress((state) => {
+    setDecoding(state.decoding)
+    if (state.total) assets.track('district', state.loaded, state.total)
+  })
 
   /** 原版模型库解码完成后再构建场景，避免首帧读取不到网格。 */
-  const onCanvasCreated = async (ctx: CanvasContext) => {
-    if (game || !ctx.gl) return
+  const createGame = async () => {
+    const ctx = canvasContext
+    if (!ctx?.gl || game || cancelled) return
+    const generation = retryGeneration
+    setLoadError(false)
     try {
       await loadZombieVault()
-      if (cancelled || game) return
+      if (cancelled || game || generation !== retryGeneration) return
+      assets.complete('district')
       game = new Game({
         canvas: ctx.canvas,
         context: ctx.gl as WebGL2RenderingContext,
@@ -90,18 +111,39 @@ export function App() {
         best: bestStore.value(),
       })
       game.setMuted(mutedStore.value())
+      setGameReady(true)
     } catch (error) {
+      if (cancelled || generation !== retryGeneration) return
+      assets.fail('district', error)
+      setLoadError(true)
       console.error('原版模型加载失败', error)
     }
   }
 
+  const onCanvasCreated = (ctx: CanvasContext) => {
+    if (!ctx.gl) {
+      setLoadError(true)
+      return
+    }
+    canvasContext = ctx
+    void createGame()
+  }
+
+  const retryLoad = () => {
+    retryGeneration += 1
+    assets.reset()
+    setLoadError(false)
+    void createGame()
+  }
+
   onCleanup(() => {
     cancelled = true
+    unsubscribeVaultProgress()
     window.clearTimeout(hitTimer)
     window.clearTimeout(msgTimer)
-    window.clearTimeout(toastTimer)
     game?.dispose()
     game = null
+    setGameReady(false)
   })
 
   const applySettings = (patch: Partial<GameSettings>) => {
@@ -140,7 +182,17 @@ export function App() {
       />
 
       <Show when={hud.phase === 'menu'}>
-        <TitleScreen best={bestStore.value()} version={VERSION} onDeploy={deploy} />
+        <TitleScreen
+          best={bestStore.value()}
+          version={VERSION}
+          ready={gameReady()}
+          loading={!gameReady() && !loadError()}
+          progress={assets.progress()}
+          decoding={decoding()}
+          error={loadError()}
+          onDeploy={deploy}
+          onRetry={retryLoad}
+        />
       </Show>
 
       <Show when={hud.phase === 'playing' || hud.phase === 'paused'}>
@@ -150,7 +202,6 @@ export function App() {
           hit={hit}
           damageTick={damageTick}
           message={message}
-          toast={toast}
         />
       </Show>
 
@@ -159,57 +210,69 @@ export function App() {
           gap={8}
           class={hud.phase === 'playing' && hud.hudHidden ? 'top-bar top-bar--hidden' : 'top-bar'}
         >
-          <Button
-            variant="ghost"
-            size="sm"
-            shape="circle"
-            iconOnly
-            class="top-bar-btn"
-            aria-label={mutedStore.value() ? '开启声音' : '关闭声音'}
-            title={mutedStore.value() ? '开启声音' : '关闭声音'}
-            onClick={toggleMute}
+          <Tooltip
+            content={mutedStore.value() ? '开启声音' : '关闭声音'}
+            placement="bottom"
+            hostStyle={{ display: 'inline-flex' }}
           >
-            <Icon name={mutedStore.value() ? 'volume-x' : 'volume'} size="sm" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            shape="circle"
-            iconOnly
-            class="top-bar-btn"
-            aria-label={fullscreen.isFullscreen() ? '退出全屏' : '进入全屏'}
-            title={fullscreen.isFullscreen() ? '退出全屏' : '进入全屏'}
-            onClick={toggleFullscreen}
-          >
-            <Icon name={fullscreen.isFullscreen() ? 'fullscreen-exit' : 'fullscreen'} size="sm" />
-          </Button>
-          <Show when={hud.phase === 'playing'}>
             <Button
               variant="ghost"
               size="sm"
               shape="circle"
               iconOnly
               class="top-bar-btn"
-              aria-label="暂停行动"
-              title="暂停行动（Esc）"
-              onClick={() => game?.pause()}
+              aria-label={mutedStore.value() ? '开启声音' : '关闭声音'}
+              onClick={toggleMute}
             >
-              <Icon name="pause" size="sm" />
+              <Icon name={mutedStore.value() ? 'volume-x' : 'volume'} size="sm" />
             </Button>
+          </Tooltip>
+          <Tooltip
+            content={fullscreen.isFullscreen() ? '退出全屏' : '进入全屏'}
+            placement="bottom"
+            hostStyle={{ display: 'inline-flex' }}
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              shape="circle"
+              iconOnly
+              class="top-bar-btn"
+              aria-label={fullscreen.isFullscreen() ? '退出全屏' : '进入全屏'}
+              onClick={toggleFullscreen}
+            >
+              <Icon name={fullscreen.isFullscreen() ? 'fullscreen-exit' : 'fullscreen'} size="sm" />
+            </Button>
+          </Tooltip>
+          <Show when={hud.phase === 'playing'}>
+            <Tooltip content="暂停行动" kbd="Esc" placement="bottom" hostStyle={{ display: 'inline-flex' }}>
+              <Button
+                variant="ghost"
+                size="sm"
+                shape="circle"
+                iconOnly
+                class="top-bar-btn"
+                aria-label="暂停行动"
+                onClick={() => game?.pause()}
+              >
+                <Icon name="pause" size="sm" />
+              </Button>
+            </Tooltip>
           </Show>
           <Show when={hud.phase === 'menu'}>
-            <Button
-              variant="ghost"
-              size="sm"
-              shape="circle"
-              iconOnly
-              class="top-bar-btn"
-              aria-label="打开设置"
-              title="设置"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Icon name="settings" size="sm" />
-            </Button>
+            <Tooltip content="设置" placement="bottom" hostStyle={{ display: 'inline-flex' }}>
+              <Button
+                variant="ghost"
+                size="sm"
+                shape="circle"
+                iconOnly
+                class="top-bar-btn"
+                aria-label="打开设置"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Icon name="settings" size="sm" />
+              </Button>
+            </Tooltip>
           </Show>
         </Flex>
       </Show>
@@ -256,6 +319,7 @@ export function App() {
           }}
         />
       </Show>
+      <Toasts class="game-toasts" options={{ showTypeIcon: false, pauseOnHover: false }} />
     </Layout>
   )
 }

@@ -18,6 +18,31 @@ export interface ZombieMeshData {
 let decoded: Record<string, ZombieMeshData> | null = null
 let loading: Promise<void> | null = null
 
+export interface VaultLoadState {
+  loaded: number
+  /** 服务器未返回 content-length 时缺失。 */
+  total?: number
+  decoding: boolean
+}
+
+type VaultProgressListener = (state: VaultLoadState) => void
+
+const loadState: VaultLoadState = { loaded: 0, decoding: false }
+const progressListeners = new Set<VaultProgressListener>()
+
+function emitProgress() {
+  for (const listener of progressListeners) listener({ ...loadState })
+}
+
+/** 订阅预加载进度；订阅时立即回放当前状态。 */
+export function subscribeVaultProgress(listener: VaultProgressListener) {
+  progressListeners.add(listener)
+  listener({ ...loadState })
+  return () => {
+    progressListeners.delete(listener)
+  }
+}
+
 function decode(buffer: ArrayBuffer) {
   const result: Record<string, ZombieMeshData> = {}
   for (const [name, entry] of Object.entries(ORIGINAL_VAULT)) {
@@ -68,17 +93,55 @@ function decode(buffer: ArrayBuffer) {
   decoded = result
 }
 
-/** 启动时即开始加载；加载完成前不会创建感染者实例 */
+async function downloadVault() {
+  const res = await fetch(vaultUrl)
+  if (!res.ok) throw new Error('原版模型数据加载失败：' + res.status)
+  loadState.total = Number(res.headers.get('content-length')) || undefined
+  emitProgress()
+
+  if (!res.body) {
+    const buffer = await res.arrayBuffer()
+    loadState.loaded = buffer.byteLength
+    loadState.total ??= buffer.byteLength
+    emitProgress()
+    return buffer
+  }
+
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let loaded = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (value) {
+      chunks.push(value)
+      loaded += value.byteLength
+      loadState.loaded = loaded
+      emitProgress()
+    }
+  }
+  const buffer = new Uint8Array(loaded)
+  let offset = 0
+  for (const chunk of chunks) {
+    buffer.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return buffer.buffer
+}
+
+/** 启动时即开始加载；失败后再次调用会重新请求，成功后共享同一个 Promise。 */
 export function loadZombieVault(): Promise<void> {
+  if (decoded) return Promise.resolve()
   if (!loading) {
-    loading = fetch(vaultUrl)
-      .then((res) => {
-        if (!res.ok) throw new Error('原版模型数据加载失败：' + res.status)
-        return res.arrayBuffer()
-      })
+    loadState.loaded = 0
+    loadState.total = undefined
+    loadState.decoding = false
+    loading = downloadVault()
       .then(async (buffer) => {
+        loadState.decoding = true
+        emitProgress()
         const bytes = new Uint8Array(buffer)
-        // public/original/district.bin 以 gzip 存储，GitHub Pages 不会自动按传输编码解压。
+        // public/models/district.bin 以 gzip 存储，GitHub Pages 不会自动按传输编码解压。
         if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
           if (!('DecompressionStream' in window)) throw new Error('当前浏览器不支持 gzip 模型解码')
           const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'))
@@ -86,7 +149,17 @@ export function loadZombieVault(): Promise<void> {
         }
         return buffer
       })
-      .then(decode)
+      .then((buffer) => {
+        decode(buffer)
+        loadState.decoding = false
+        if (loadState.total) loadState.loaded = loadState.total
+        emitProgress()
+      })
+      .catch((error) => {
+        loading = null
+        loadState.decoding = false
+        throw error
+      })
   }
   return loading
 }
