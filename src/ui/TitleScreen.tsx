@@ -9,6 +9,8 @@ interface TitleScreenProps {
   progress: number
   decoding: boolean
   error: boolean
+  errorLabel: string
+  retryLabel: string
   onDeploy: () => void
   onRetry: () => void
 }
@@ -83,8 +85,8 @@ export function TitleScreen(props: TitleScreenProps) {
                 backdrop={false}
                 visible
                 error={props.error}
-                errorLabel="街区资源加载失败，请重试"
-                retryLabel="重新加载"
+                errorLabel={props.errorLabel}
+                retryLabel={props.retryLabel}
                 onRetry={props.onRetry}
                 indeterminate={!props.error && (props.decoding || props.progress === 0)}
                 progress={props.progress}

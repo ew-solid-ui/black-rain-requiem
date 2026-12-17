@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       ew-solid-ui:
-        specifier: 0.0.13-beta.5
-        version: 0.0.13-beta.5(solid-js@1.9.21)(three@0.170.0)
+        specifier: 0.0.13-beta.7
+        version: 0.0.13-beta.7(solid-js@1.9.21)(three@0.170.0)
       solid-js:
         specifier: ^1.9.5
         version: 1.9.21
@@ -666,8 +666,8 @@ packages:
       svelte:
         optional: true
 
-  ew-solid-ui@0.0.13-beta.5:
-    resolution: {integrity: sha512-8MYVkBsvetbSxpqcxf+ZNqpEJhsQlb55NOWBL2p5QR+m5yZ/sSV2wQEpXr4O1CzIenGTi2QsEelzTDvUSm2rFw==}
+  ew-solid-ui@0.0.13-beta.7:
+    resolution: {integrity: sha512-Q9JHMd8FCAPKcjO86Bz5QK0JrLArd4iSSZ2Yq1irlnMTKyVvG1WD2a/4J9uTpEZ3JxS0dMtLnRNEHqhyNqf3yA==}
     peerDependencies:
       echarts: ^5.5.0 || ^6.0.0
       ew-solid-bits: ^0.0.6-beta.1
@@ -1709,7 +1709,7 @@ snapshots:
     optionalDependencies:
       solid-js: 1.9.21
 
-  ew-solid-ui@0.0.13-beta.5(solid-js@1.9.21)(three@0.170.0):
+  ew-solid-ui@0.0.13-beta.7(solid-js@1.9.21)(three@0.170.0):
     dependencies:
       '@ew-color-picker/button': 2.0.30(solid-js@1.9.21)
       '@ew-color-picker/checkbox': 2.0.30(solid-js@1.9.21)

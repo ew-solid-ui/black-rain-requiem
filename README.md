@@ -14,7 +14,7 @@
 | 语言 | TypeScript 5.7 |
 | 3D 渲染 | Three.js 0.170 |
 | 构建工具 | Vite 6 + vite-plugin-solid |
-| UI 组件库 | ew-solid-ui 0.0.13-beta.5 |
+| UI 组件库 | ew-solid-ui 0.0.13-beta.7 |
 | 状态持久化 | `ew-solid-ui/headless` 的 `useStorage` |
 | 包管理 | pnpm |
 

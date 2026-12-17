@@ -14,7 +14,7 @@ The old city has been swallowed by a rainy night and the infected. Stationed on 
 | Language | TypeScript 5.7 |
 | 3D rendering | Three.js 0.170 |
 | Build | Vite 6 + vite-plugin-solid |
-| UI library | ew-solid-ui 0.0.13-beta.5 |
+| UI library | ew-solid-ui 0.0.13-beta.7 |
 | Persistence | `useStorage` from `ew-solid-ui/headless` |
 | Package manager | pnpm |
 

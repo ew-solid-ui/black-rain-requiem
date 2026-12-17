@@ -1,4 +1,4 @@
-import { Button, Col, Flex, Modal, Row, Title } from 'ew-solid-ui'
+import { Button, Col, Flex, Modal, Row, Title, confirmDialog } from 'ew-solid-ui'
 import type { GameSettings } from '../game/types'
 import { ControlsGuide } from './ControlsGuide'
 import { SettingsPanel } from './SettingsPanel'
@@ -13,6 +13,30 @@ interface PauseModalProps {
 }
 
 export function PauseModal(props: PauseModalProps) {
+  const confirmRestart = async () => {
+    const confirmed = await confirmDialog({
+      type: 'confirm',
+      title: '重新开始行动',
+      message: '当前对局进度将被重置，确定重新开始吗？',
+      confirmText: '重新开始',
+      cancelText: '继续当前对局',
+      danger: true,
+    })
+    if (confirmed) props.onRestart()
+  }
+
+  const confirmMenu = async () => {
+    const confirmed = await confirmDialog({
+      type: 'confirm',
+      title: '返回标题页',
+      message: '当前对局将结束，未保存的战绩不会保留。确定返回标题吗？',
+      confirmText: '返回标题',
+      cancelText: '继续当前对局',
+      danger: true,
+    })
+    if (confirmed) props.onMenu()
+  }
+
   return (
     <Modal
       open={props.open}
@@ -28,8 +52,8 @@ export function PauseModal(props: PauseModalProps) {
           <Button variant="primary" onClick={() => props.onResume()}>
             继续行动
           </Button>
-          <Button onClick={() => props.onRestart()}>重新开始</Button>
-          <Button onClick={() => props.onMenu()}>返回标题</Button>
+          <Button onClick={() => void confirmRestart()}>重新开始</Button>
+          <Button onClick={() => void confirmMenu()}>返回标题</Button>
         </Flex>
       }
     >

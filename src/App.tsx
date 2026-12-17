@@ -1,7 +1,7 @@
 import { Show, createMemo, createSignal, onCleanup } from 'solid-js'
 import { createStore } from 'solid-js/store'
-import { Button, Canvas, Flex, Icon, Layout, Modal, Toasts, Tooltip, toast, type CanvasContext } from 'ew-solid-ui'
-import { createAssetProgress, createFullscreen, useStorage } from 'ew-solid-ui/headless'
+import { Button, Canvas, ConfirmHost, Flex, Icon, Layout, Modal, Toasts, Tooltip, confirmDialog, toast, type CanvasContext } from 'ew-solid-ui'
+import { createAssetProgress, createFullscreen, createWebGLSupport, useStorage } from 'ew-solid-ui/headless'
 import { Game } from './game/Game'
 import { loadZombieVault, subscribeVaultProgress } from './game/zombieModel'
 import {
@@ -38,6 +38,7 @@ export function App() {
   const [gameReady, setGameReady] = createSignal(false)
   const [loadError, setLoadError] = createSignal(false)
   const [decoding, setDecoding] = createSignal(false)
+  const [webgl2Supported] = createSignal(createWebGLSupport().version === 2)
   const fullscreen = createFullscreen()
   const assets = createAssetProgress({ total: 1 })
 
@@ -189,7 +190,9 @@ export function App() {
           loading={!gameReady() && !loadError()}
           progress={assets.progress()}
           decoding={decoding()}
-          error={loadError()}
+          error={loadError() || !webgl2Supported()}
+          errorLabel={webgl2Supported() ? '街区资源加载失败，请重试' : '当前浏览器或设备不支持 WebGL2，无法进入游戏'}
+          retryLabel="重新加载"
           onDeploy={deploy}
           onRetry={retryLoad}
         />
@@ -320,6 +323,7 @@ export function App() {
         />
       </Show>
       <Toasts class="game-toasts" options={{ showTypeIcon: false, pauseOnHover: false }} />
+      <ConfirmHost />
     </Layout>
   )
 }
