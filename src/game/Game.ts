@@ -24,6 +24,13 @@ interface GameOptions {
 
 type WaveState = 'fighting' | 'intermission'
 
+/** 同屏感染者上限：波次总量不变，超出后等击杀腾位再补刷。 */
+const MAX_ALIVE = 28
+/** 同屏尸体上限，超出时优先清理最早的尸体。 */
+const MAX_CORPSES = 8
+/** 街道拾取物上限，含波次空投。 */
+const MAX_PICKUPS = 12
+
 export class Game {
   private renderer: THREE.WebGLRenderer
   private scene: THREE.Scene
@@ -40,6 +47,8 @@ export class Game {
   private zombies: Zombie[] = []
   private weaponCtx: WeaponContext
   private zombieHooks: ZombieHooks
+  private canvas: HTMLCanvasElement
+  private contextLost = false
 
   private phase: GamePhase = 'menu'
   private time = 0
@@ -68,6 +77,7 @@ export class Game {
     this.callbacks = opts.callbacks
     this.settings = { ...DEFAULT_SETTINGS, ...(opts.settings ?? {}) }
     this.best = opts.best ?? 0
+    this.canvas = opts.canvas
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: opts.canvas,
@@ -80,6 +90,10 @@ export class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.18
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
+
+    // 显卡重置或驱动超时时浏览器会丢弃 WebGL 上下文，必须阻止默认行为才会尝试恢复。
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost, false)
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored, false)
 
     this.scene = new THREE.Scene()
     this.camera = new THREE.PerspectiveCamera(74, 1, 0.05, 240)
@@ -117,7 +131,7 @@ export class Game {
         this.kills += 1
         this.score += headshot ? 150 : 100
         // 与原版一致：27% 概率掉落，其中 26% 为医疗包；街上最多保留 12 个掉落物。
-        if (this.pickups.count < 12 && Math.random() < 0.27) {
+        if (this.pickups.count < MAX_PICKUPS && Math.random() < 0.27) {
           this.pickups.spawn(Math.random() < 0.26 ? 'med' : 'ammo', zombie.position.x, zombie.position.z)
         }
       },
@@ -148,6 +162,20 @@ export class Game {
 
   private onResize = () => {
     this.resize()
+  }
+
+  private onContextLost = (event: Event) => {
+    event.preventDefault()
+    this.contextLost = true
+    if (this.phase === 'playing') this.pause()
+    this.callbacks.onToast('显卡上下文丢失 · 正在等待渲染恢复')
+  }
+
+  private onContextRestored = () => {
+    this.contextLost = false
+    this.lastTs = performance.now()
+    this.resize()
+    this.callbacks.onToast('渲染已恢复 · 可继续行动')
   }
 
   private resize() {
@@ -335,10 +363,16 @@ export class Game {
     this.audio.playWaveClear()
     const ammoBonus = this.weapon.addAmmo(60)
     if (this.player.heals < this.player.maxHeals) this.player.heals += 1
-    this.callbacks.onMessage(`第 ${this.wave} 波已清除 · 备弹 +${ammoBonus} · 补给箱已空投`)
-    const spots = [...this.world.pickupPoints].sort(() => Math.random() - 0.5).slice(0, 2)
-    this.pickups.spawn('med', spots[0].x, spots[0].z)
-    this.pickups.spawn('ammo', spots[1].x, spots[1].z)
+    const spots = [...this.world.pickupPoints].sort(() => Math.random() - 0.5)
+    // 街上补给已达上限时不再空投，避免拾取物随波次无限累积。
+    const room = MAX_PICKUPS - this.pickups.count
+    if (room > 0) this.pickups.spawn('med', spots[0].x, spots[0].z)
+    if (room > 1) this.pickups.spawn('ammo', spots[1].x, spots[1].z)
+    this.callbacks.onMessage(
+      room > 0
+        ? `第 ${this.wave} 波已清除 · 备弹 +${ammoBonus} · 补给箱已空投`
+        : `第 ${this.wave} 波已清除 · 备弹 +${ammoBonus} · 街上补给已满`,
+    )
     this.callbacks.onState({ intermission: 9, enemiesLeft: 0 })
   }
 
@@ -585,6 +619,18 @@ export class Game {
     for (const z of this.zombies) {
       z.update(dt, this.time, this.player.pos, this.zombies, this.world, this.zombieHooks)
     }
+    // 尸体上限：超出时先清理最早倒下的尸体
+    let corpses = 0
+    for (const z of this.zombies) if (z.dead) corpses += 1
+    if (corpses > MAX_CORPSES) {
+      const dead = this.zombies.filter((z) => z.dead && !z.removable)
+      dead.sort((a, b) => b.corpseAge - a.corpseAge)
+      for (const z of dead) {
+        if (corpses <= MAX_CORPSES) break
+        z.removable = true
+        corpses -= 1
+      }
+    }
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       if (this.zombies[i].removable) {
         this.zombies[i].dispose(this.scene)
@@ -605,6 +651,9 @@ export class Game {
           // 感染者模型数据就绪前稍作等待
           if (!isZombieVaultReady()) {
             this.spawnTimer = 0.1
+          } else if (this.aliveCount() >= MAX_ALIVE) {
+            // 同屏已达上限：波次总量保持不变，等击杀腾出位置再补刷。
+            this.spawnTimer = 0.25
           } else {
             this.spawnZombie()
             this.spawnRemaining -= 1
@@ -657,6 +706,11 @@ export class Game {
   private loop = (ts: number) => {
     if (this.disposed) return
     this.raf = requestAnimationFrame(this.loop)
+    if (this.contextLost) {
+      // 上下文丢失期间跳过渲染，保留计时基准避免恢复后出现巨大 dt。
+      this.lastTs = ts
+      return
+    }
     const dt = Math.min(0.05, Math.max(0.0001, (ts - this.lastTs) / 1000))
     this.lastTs = ts
     switch (this.phase) {
@@ -693,7 +747,9 @@ export class Game {
     )
     const torch = this.player.flashlightOn ? 0.702 : 0
     const muzzleBang = this.weapon.muzzleFire * this.weapon.muzzleFire
-    if (this.frameCount % this.world.reflectionInterval === 0) {
+    // 感染者较多时降低地面镜像刷新频率，减少一次整场景渲染的开销。
+    const reflectionRate = this.zombies.length > 20 ? 2 : 1
+    if (this.frameCount % (this.world.reflectionInterval * reflectionRate) === 0) {
       this.world.renderGroundReflection(this.renderer, this.camera)
     }
     this.renderer.autoClear = true
@@ -716,6 +772,8 @@ export class Game {
     this.disposed = true
     cancelAnimationFrame(this.raf)
     window.removeEventListener('resize', this.onResize)
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost, false)
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored, false)
     this.input.dispose()
     this.clearZombies()
     this.pickups.clear()

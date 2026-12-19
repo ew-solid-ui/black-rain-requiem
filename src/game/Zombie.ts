@@ -162,6 +162,11 @@ export class Zombie {
     return this.group.position
   }
 
+  /** 死亡后经过的时间，供上层清理超量的尸体 */
+  get corpseAge() {
+    return this.corpse
+  }
+
   update(
     dt: number,
     time: number,
@@ -174,12 +179,12 @@ export class Zombie {
 
     if (this.dead) {
       this.corpse += dt
-      if (this.corpse > 10) {
+      if (this.corpse > 6) {
         this.removable = true
         return
       }
       if (this.corpse < 1.32) this.animate(dt, time, 0, 0)
-      else if (this.corpse > 8.35) this.group.position.y -= dt * 0.5
+      else if (this.corpse > 4.35) this.group.position.y -= dt * 0.5
       return
     }
 
@@ -444,7 +449,9 @@ export class Zombie {
       )
     }
 
-    this.group.updateMatrixWorld()
+    // 只刷新命中点依赖的祖先链；整棵骨骼树由渲染器在绘制前统一更新。
+    b.skull.updateWorldMatrix(true, false)
+    b.spine.updateWorldMatrix(true, false)
     if (fall > 0) {
       // 倒地时用包络顶点把身体压在地面上
       const mesh = this.body
